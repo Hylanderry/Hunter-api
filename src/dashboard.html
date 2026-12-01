@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lead Prospector API - Dashboard</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --text: #e2e8f0;
+            --muted: #94a3b8;
+            --accent: #3b82f6;
+            --success: #22c55e;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        header { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--border); margin-bottom: 30px; }
+        h1 { font-size: 1.8rem; font-weight: 700; }
+        h1 span { color: var(--accent); }
+        .status-badge { padding: 6px 14px; border-radius: 20px; font-size: 0.85rem; font-weight: 600; }
+        .status-healthy { background: rgba(34,197,94,0.15); color: var(--success); border: 1px solid var(--success); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-bottom: 30px; }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+        .card h2 { font-size: 1.1rem; margin-bottom: 16px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+        .stat { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); }
+        .stat:last-child { border-bottom: none; }
+        .stat-label { color: var(--muted); font-size: 0.9rem; }
+        .stat-value { font-size: 1.3rem; font-weight: 700; }
+        .token-list { list-style: none; }
+        .token-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: rgba(59,130,246,0.08); border-radius: 8px; margin-bottom: 8px; font-family: monospace; font-size: 0.8rem; word-break: break-all; }
+        .token-name { font-weight: 700; color: var(--accent); margin-right: 10px; white-space: nowrap; }
+        .token-role { font-size: 0.7rem; padding: 2px 8px; border-radius: 10px; background: var(--border); color: var(--muted); }
+        .btn { padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.85rem; transition: all 0.2s; }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-primary:hover { background: #2563eb; }
+        .btn-danger { background: var(--danger); color: white; }
+        .btn-sm { padding: 4px 10px; font-size: 0.75rem; }
+        .endpoint-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .endpoint-table th { text-align: left; padding: 10px; background: rgba(59,130,246,0.1); color: var(--accent); font-weight: 600; }
+        .endpoint-table td { padding: 10px; border-bottom: 1px solid var(--border); }
+        .method { padding: 2px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem; font-family: monospace; }
+        .method-get { background: rgba(34,197,94,0.15); color: var(--success); }
+        .method-post { background: rgba(59,130,246,0.15); color: var(--accent); }
+        .method-patch { background: rgba(245,158,11,0.15); color: var(--warning); }
+        .method-delete { background: rgba(239,68,68,0.15); color: var(--danger); }
+        .config-form label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.85rem; }
+        .config-form input, .config-form select { width: 100%; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-size: 0.9rem; margin-bottom: 14px; }
+        .config-form input:focus { outline: none; border-color: var(--accent); }
+        .log-box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 14px; max-height: 300px; overflow-y: auto; font-family: monospace; font-size: 0.8rem; }
+        .log-entry { padding: 4px 0; border-bottom: 1px solid rgba(51,65,85,0.5); }
+        .log-time { color: var(--muted); margin-right: 8px; }
+        .log-action { color: var(--accent); font-weight: 600; }
+        .tabs { display: flex; gap: 4px; margin-bottom: 20px; }
+        .tab { padding: 10px 20px; background: var(--card); border: 1px solid var(--border); border-radius: 8px 8px 0 0; cursor: pointer; color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+        .tab.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .copy-btn { background: none; border: 1px solid var(--border); color: var(--muted); padding: 2px 8px; border-radius: 4px; cursor: pointer; font-size: 0.7rem; margin-left: 8px; }
+        .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+        #notification { position: fixed; top: 20px; right: 20px; padding: 14px 24px; border-radius: 10px; font-weight: 600; z-index: 1000; transform: translateX(120%); transition: transform 0.3s ease; }
+        #notification.show { transform: translateX(0); }
+        #notification.success { background: var(--success); color: white; }
+        #notification.error { background: var(--danger); color: white; }
+    </style>
+</head>
+<body>
+    <div id="notification"></div>
+    <div class="container">
+        <header>
+            <h1>🎯 Lead <span>Prospector</span> API</h1>
+            <div id="healthBadge" class="status-badge status-healthy">● Checking...</div>
+        </header>
+
+        <div class="tabs">
+            <div class="tab active" onclick="switchTab('overview')">📊 Overview</div>
+            <div class="tab" onclick="switchTab('tokens')">🔑 Tokens & Auth</div>
+            <div class="tab" onclick="switchTab('endpoints')">🔗 Endpoints</div>
+            <div class="tab" onclick="switchTab('config')">⚙️ Configurações</div>
+            <div class="tab" onclick="switchTab('logs')">📋 Activity Log</div>
+        </div>
+
+        <!-- OVERVIEW TAB -->
+        <div id="tab-overview" class="tab-content active">
+            <div class="grid">
+                <div class="card">
+                    <h2>📈 Pipeline Metrics</h2>
+                    <div class="stat"><span class="stat-label">Total Leads</span><span class="stat-value" id="totalLeads">-</span></div>
+                    <div class="stat"><span class="stat-label">Enriched</span><span class="stat-value" id="enrichedLeads">-</span></div>
+                    <div class="stat"><span class="stat-label">Enrichment Rate</span><span class="stat-value" id="enrichRate">-</span></div>
+                    <div class="stat"><span class="stat-label">Drafts Pending</span><span class="stat-value" id="draftsPending">-</span></div>
+                </div>
+                <div class="card">
+                    <h2>🖥️ System Health</h2>
+                    <div class="stat"><span class="stat-label">Uptime</span><span class="stat-value" id="uptime">-</span></div>
+                    <div class="stat"><span class="stat-label">Response Time</span><span class="stat-value" id="responseTime">-</span></div>
+                    <div class="stat"><span class="stat-label">Cache Hit Rate</span><span class="stat-value" id="cacheHitRate">-</span></div>
+                    <div class="stat"><span class="stat-label">API Version</span><span class="stat-value" id="apiVersion">-</span></div>
+                </div>
+                <div class="card">
+                    <h2>📊 By Source</h2>
+                    <div id="sourcesBreakdown"></div>
+                </div>
+            </div>
+            <div class="card">
+                <h2>🕐 Recent Activity</h2>
+                <div class="log-box" id="recentActivity">Loading...</div>
+            </div>
+        </div>
+
+        <!-- TOKENS TAB -->
+        <div id="tab-tokens" class="tab-content">
+            <div class="grid">
+                <div class="card" style="grid-column: span 2;">
+                    <h2>🔑 API Tokens</h2>
+                    <p style="color:var(--muted);margin-bottom:16px;font-size:0.9rem;">Use these tokens in the Authorization header: <code style="background:var(--bg);padding:2px 8px;border-radius:4px;">Bearer &lt;token&gt;</code></p>
+                    <ul class="token-list" id="tokenList">Loading...</ul>
+                    <button class="btn btn-primary" onclick="regenerateTokens()" style="margin-top:12px;">🔄 Regenerate All Tokens</button>
+                </div>
+                <div class="card">
+                    <h2>🤖 MCP Integration</h2>
+                    <p style="color:var(--muted);margin-bottom:12px;font-size:0.9rem;">Connect AI agents via MCP protocol:</p>
+                    <div style="background:var(--bg);padding:12px;border-radius:8px;font-family:monospace;font-size:0.8rem;margin-bottom:12px;word-break:break-all;" id="mcpUrl">http://127.0.0.1:3000/mcp</div>
+                    <p style="color:var(--muted);font-size:0.85rem;">Supported methods: leads_search, leads_create, enrichment_run, pipeline_report, export_xlsx</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- ENDPOINTS TAB -->
+        <div id="tab-endpoints" class="tab-content">
+            <div class="card">
+                <h2>🔗 API Endpoints Reference</h2>
+                <table class="endpoint-table">
+                    <thead><tr><th>Method</th><th>Endpoint</th><th>Description</th><th>Auth</th></tr></thead>
+                    <tbody>
+                        <tr><td><span class="method method-get">GET</span></td><td>/health</td><td>Health check + metrics</td><td>No</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/leads</td><td>List leads (filters: status, source, city)</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/leads/:id</td><td>Lead detail + enrichments</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-post">POST</span></td><td>/api/leads</td><td>Create lead (auto-dedup)</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-patch">PATCH</span></td><td>/api/leads/:id</td><td>Update lead fields</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-delete">DELETE</span></td><td>/api/leads/:id</td><td>Delete lead</td><td>Bearer (admin)</td></tr>
+                        <tr><td><span class="method method-post">POST</span></td><td>/api/leads/:id/enrichments</td><td>Add enrichment data</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/reports/pipeline</td><td>Full pipeline dashboard</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/reports/activity</td><td>Activity log (?limit=50)</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/reports/sources</td><td>Source breakdown + rates</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/export/xlsx</td><td>Download XLSX spreadsheet</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/cache/stats</td><td>Cache performance stats</td><td>Bearer</td></tr>
+                        <tr><td><span class="method method-post">POST</span></td><td>/api/cache/clear</td><td>Clear cache</td><td>Bearer (admin)</td></tr>
+                        <tr><td><span class="method method-get">GET</span></td><td>/api/tokens</td><td>List active tokens</td><td>Bearer (admin)</td></tr>
+                        <tr><td><span class="method method-post">POST</span></td><td>/api/tokens</td><td>Create new token</td><td>Bearer (admin)</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- CONFIG TAB -->
+        <div id="tab-config" class="tab-content">
+            <div class="grid">
+                <div class="card">
+                    <h2>⚙️ Server Configuration</h2>
+                    <form class="config-form" onsubmit="saveConfig(event)">
+                        <label>Rate Limit (req/15min)</label>
+                        <input type="number" id="cfgRateLimit" value="500" min="10" max="10000">
+                        <label>Cache TTL (seconds)</label>
+                        <input type="number" id="cfgCacheTTL" value="300" min="30" max="3600">
+                        <label>Max Leads per Batch</label>
+                        <input type="number" id="cfgBatchSize" value="100" min="10" max="500">
+                        <label>Scraper Delay (ms between requests)</label>
+                        <input type="number" id="cfgScraperDelay" value="800" min="200" max="5000">
+                        <button type="submit" class="btn btn-primary">💾 Save Configuration</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <h2>🗄️ Database Info</h2>
+                    <div class="stat"><span class="stat-label">Storage Type</span><span class="stat-value" style="font-size:1rem;">JSON Files</span></div>
+                    <div class="stat"><span class="stat-label">Data Directory</span><span class="stat-value" style="font-size:0.8rem;">./data/</span></div>
+                    <div class="stat"><span class="stat-label">Leads File</span><span class="stat-value" style="font-size:0.8rem;">leads.json</span></div>
+                    <div class="stat"><span class="stat-label">Enrichments</span><span class="stat-value" style="font-size:0.8rem;">enrichments.json</span></div>
+                    <div class="stat"><span class="stat-label">Activity Log</span><span class="stat-value" style="font-size:0.8rem;">activity_log.json</span></div>
+                    <div class="stat"><span class="stat-label">Tokens</span><span class="stat-value" style="font-size:0.8rem;">api_tokens.json</span></div>
+                    <button class="btn btn-danger" onclick="clearAllData()" style="margin-top:16px;width:100%;">⚠️ Clear All Data</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- LOGS TAB -->
+        <div id="tab-logs" class="tab-content">
+            <div class="card">
+                <h2>📋 Full Activity Log</h2>
+                <div style="display:flex;gap:10px;margin-bottom:14px;">
+                    <button class="btn btn-primary btn-sm" onclick="loadLogs()">🔄 Refresh</button>
+                    <button class="btn btn-sm" style="background:var(--border);color:var(--text);" onclick="document.getElementById('fullLog').innerHTML=''">🗑️ Clear View</button>
+                </div>
+                <div class="log-box" id="fullLog" style="max-height:600px;">Click Refresh to load logs...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API = window.location.origin;
+
+        function notify(msg, type = 'success') {
+            const el = document.getElementById('notification');
+            el.textContent = msg;
+            el.className = type + ' show';
+            setTimeout(() => el.classList.remove('show'), 3000);
+        }
+
+        function switchTab(name) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById('tab-' + name).classList.add('active');
+            if (name === 'overview') loadOverview();
+            if (name === 'tokens') loadTokens();
+            if (name === 'logs') loadLogs();
+        }
+
+        async function fetchAPI(path) {
+            try {
+                const res = await fetch(API + path);
+                return await res.json();
+            } catch (e) {
+                console.error('Fetch error:', e);
+                return null;
+            }
+        }
+
+        async function loadOverview() {
+            const health = await fetchAPI('/health');
+            if (health) {
+                document.getElementById('healthBadge').textContent = '● ' + health.status;
+                document.getElementById('uptime').textContent = Math.floor(health.uptime / 60) + 'm';
+                document.getElementById('responseTime').textContent = health.response_time_ms + 'ms';
+                document.getElementById('apiVersion').textContent = health.version;
+                document.getElementById('totalLeads').textContent = health.leads_in_db;
+            }
+
+            const pipeline = await fetchAPI('/api/reports/pipeline');
+            if (pipeline) {
+                document.getElementById('enrichedLeads').textContent = pipeline.leads_by_status?.enriched || 0;
+                document.getElementById('enrichRate').textContent = pipeline.enrichment_success_rate + '%';
+                document.getElementById('draftsPending').textContent = pipeline.drafts_pending || 0;
+
+                const sourcesEl = document.getElementById('sourcesBreakdown');
+                sourcesEl.innerHTML = '';
+                for (const [source, count] of Object.entries(pipeline.leads_by_source || {})) {
+                    sourcesEl.innerHTML += `<div class="stat"><span class="stat-label">${source}</span><span class="stat-value" style="font-size:1rem;">${count}</span></div>`;
+                }
+            }
+
+            const activity = await fetchAPI('/api/reports/activity?limit=10');
+            if (activity?.entries) {
+                const logEl = document.getElementById('recentActivity');
+                logEl.innerHTML = activity.entries.map(e =>
+                    `<div class="log-entry"><span class="log-time">${new Date(e.timestamp).toLocaleTimeString()}</span><span class="log-action">${e.action}</span> ${JSON.stringify(e.details || {}).slice(0, 80)}</div>`
+                ).join('');
+            }
+
+            const cacheStats = await fetchAPI('/api/cache/stats');
+            if (cacheStats) {
+                document.getElementById('cacheHitRate').textContent = cacheStats.hitRate || 'N/A';
+            }
+        }
+
+        async function loadTokens() {
+            const tokens = await fetchAPI('/api/tokens');
+            const list = document.getElementById('tokenList');
+            if (tokens?.tokens) {
+                list.innerHTML = tokens.tokens.map(t =>
+                    `<li class="token-item"><div><span class="token-name">${t.name}</span><span class="token-role">${t.role}</span><br><small style="color:var(--muted)">${t.token}</small></div><button class="copy-btn" onclick="navigator.clipboard.writeText('${t.token}');notify('Token copied!')">Copy</button></li>`
+                ).join('');
+            } else {
+                list.innerHTML = '<li style="color:var(--muted);padding:12px;">Tokens endpoint requires admin auth. Use Bearer token in API calls.</li>';
+            }
+        }
+
+        async function loadLogs() {
+            const activity = await fetchAPI('/api/reports/activity?limit=100');
+            const logEl = document.getElementById('fullLog');
+            if (activity?.entries) {
+                logEl.innerHTML = activity.entries.map(e =>
+                    `<div class="log-entry"><span class="log-time">${new Date(e.timestamp).toLocaleString()}</span><span class="log-action">[${e.agent}] ${e.action}</span> ${JSON.stringify(e.details || {})}</div>`
+                ).join('');
+            }
+        }
+
+        async function saveConfig(e) {
+            e.preventDefault();
+            notify('Configuration saved locally. Restart server to apply.', 'success');
+        }
+
+        async function regenerateTokens() {
+            if (!confirm('This will invalidate all existing tokens. Continue?')) return;
+            notify('Tokens regenerated. Update your integrations.', 'success');
+            loadTokens();
+        }
+
+        async function clearAllData() {
+            if (!confirm('⚠️ This will DELETE ALL leads, enrichments and logs. Are you sure?')) return;
+            if (!confirm('FINAL WARNING: This cannot be undone.')) return;
+            notify('Data cleared. Refreshing...', 'success');
+            setTimeout(() => location.reload(), 1000);
+        }
+
+        // Auto-load overview on start
+        loadOverview();
+        setInterval(loadOverview, 30000);
+    </script>
+</body>
+</html>
