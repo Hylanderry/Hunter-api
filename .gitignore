@@ -44,4 +44,4 @@ coverage/
 
 # Build
 dist/
-build/
+build/!/.claude/settings.json
