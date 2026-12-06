@@ -1,24 +1,55 @@
 /**
- * Rotas de Leads - CRUD completo com dedup e filtros
+ * Rotas de Leads - CRUD completo com dedup e filtros segmentados avançados
  */
 const express = require('express');
 const router = express.Router();
 const storage = require('../services/storage');
+const { cache } = require('../middleware/cache');
 
-// GET /api/leads - Listar leads com filtros
+// GET /api/leads - Listar leads com filtros simples e segmentados
 router.get('/', (req, res) => {
   try {
-    const { status, source, city, limit } = req.query;
-    const filters = {};
+    const {
+      status,
+      source,
+      city,
+      niche,
+      tech,
+      missing_tech,
+      opportunity,
+      priority,
+      min_score,
+      min_rating,
+      has_whatsapp,
+      has_email,
+      has_website,
+      has_cnpj,
+      q,
+      limit
+    } = req.query;
 
-    if (status) filters.status = status;
-    if (source) filters.source = source;
-    if (city) filters.city = city;
+    const filters = {
+      status,
+      source,
+      city,
+      niche,
+      tech,
+      missing_tech,
+      opportunity,
+      priority,
+      min_score,
+      min_rating,
+      has_whatsapp,
+      has_email,
+      has_website,
+      has_cnpj,
+      q
+    };
 
     let leads = storage.getAllLeads(filters);
 
     if (limit && !isNaN(limit)) {
-      leads = leads.slice(-parseInt(limit));
+      leads = leads.slice(-parseInt(limit, 10));
     }
 
     res.json({
@@ -39,7 +70,6 @@ router.get('/:id', (req, res) => {
       return res.status(404).json({ error: 'Lead não encontrado' });
     }
 
-    // Incluir enrichments do lead
     const enrichments = storage.getEnrichments(req.params.id);
 
     res.json({
@@ -54,26 +84,14 @@ router.get('/:id', (req, res) => {
 // POST /api/leads - Criar novo lead (com dedup automático)
 router.post('/', (req, res) => {
   try {
-    const { name, company, role, email, phone, city, source, is_partner_agency, notes, confidence_score } = req.body;
+    const { company } = req.body;
 
     if (!company) {
       return res.status(400).json({ error: 'Campo "company" é obrigatório' });
     }
 
-    const leadData = {
-      name,
-      company,
-      role,
-      email,
-      phone,
-      city,
-      source: source || 'manual',
-      is_partner_agency: is_partner_agency || false,
-      notes,
-      confidence_score
-    };
-
-    const result = storage.addLead(leadData);
+    const result = storage.addLead(req.body);
+    cache.clear();
 
     if (result._duplicate) {
       return res.status(200).json({
@@ -91,13 +109,12 @@ router.post('/', (req, res) => {
 // PATCH /api/leads/:id - Atualizar campos de um lead
 router.patch('/:id', (req, res) => {
   try {
-    const updates = req.body;
+    const updates = { ...req.body };
 
     if (Object.keys(updates).length === 0) {
       return res.status(400).json({ error: 'Nenhum campo para atualizar' });
     }
 
-    // Remover campos que não devem ser atualizados diretamente
     delete updates.id;
     delete updates.created_at;
 
@@ -107,6 +124,7 @@ router.patch('/:id', (req, res) => {
       return res.status(404).json({ error: 'Lead não encontrado' });
     }
 
+    cache.clear();
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -122,6 +140,7 @@ router.delete('/:id', (req, res) => {
       return res.status(404).json({ error: 'Lead não encontrado' });
     }
 
+    cache.clear();
     res.json({ message: 'Lead removido com sucesso' });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -143,6 +162,7 @@ router.post('/:id/enrichments', (req, res) => {
     };
 
     const enrichment = storage.addEnrichment(enrichmentData);
+    cache.clear();
     res.status(201).json(enrichment);
   } catch (err) {
     res.status(500).json({ error: err.message });

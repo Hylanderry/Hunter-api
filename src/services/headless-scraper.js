@@ -1,64 +1,48 @@
 /**
- * Headless Scraper Service - Puppeteer interno
- * Roda 100% headless, sem abrir abas visíveis no PC
- * Dedup integrado via storage service
+ * Headless Scraper Service - Upgraded v2.5 Wrapper
+ * Mantém 100% de retrocompatibilidade com v2.0 enquanto utiliza o novo motor:
+ * - Hybrid Deep Crawler (axios + cheerio + stealth Puppeteer)
+ * - 95+ assinaturas de sistemas/tecnologias + WhatsApp/CNPJ/Subdomínios
+ * - Extração dinâmica de cidade/região (sem hardcode fixo em Miami)
  */
-const puppeteer = require('puppeteer');
 const { validateEmail } = require('./email-validator');
 const storage = require('./storage');
-
-// Configuração do browser headless
-const BROWSER_ARGS = [
-  '--headless=new',
-  '--no-sandbox',
-  '--disable-setuid-sandbox',
-  '--disable-dev-shm-usage',
-  '--disable-gpu',
-  '--disable-extensions',
-  '--disable-background-networking',
-  '--disable-default-apps',
-  '--disable-sync',
-  '--disable-translate',
-  '--metrics-recording-only',
-  '--no-first-run',
-  '--safebrowsing-disable-auto-update',
-  '--window-size=1920,1080'
-];
-
-let browserInstance = null;
+const { inspectWebsite, getStealthBrowser, closeStealthBrowser } = require('./deep-crawler');
+const { discoverFromGoogleMaps, inferCityFromQueryOrLocation } = require('./sources/google-maps');
+const { enrichCnpj } = require('./sources/cnpj-enricher');
 
 async function getBrowser() {
-  if (browserInstance && browserInstance.connected) {
-    return browserInstance;
-  }
-  browserInstance = await puppeteer.launch({
-    headless: 'new',
-    args: BROWSER_ARGS,
-    timeout: 30000
-  });
-  return browserInstance;
+  return getStealthBrowser();
 }
 
 async function closeBrowser() {
-  if (browserInstance) {
-    await browserInstance.close();
-    browserInstance = null;
-  }
+  return closeStealthBrowser();
 }
 
 // === DEDUP ENGINE ===
 function buildDedupKeys(data) {
   const keys = new Set();
   if (data.email) keys.add(`email:${data.email.toLowerCase().trim()}`);
+  if (data.cnpj) {
+    const cnpjDigits = String(data.cnpj).replace(/\D/g, '');
+    if (cnpjDigits.length === 14) keys.add(`cnpj:${cnpjDigits}`);
+  }
   if (data.phone) {
     const digits = data.phone.replace(/\D/g, '');
     if (digits.length >= 10) keys.add(`phone:${digits.slice(-10)}`);
   }
+  if (data.whatsapp) {
+    const digits = String(data.whatsapp).replace(/\D/g, '');
+    if (digits.length >= 10) keys.add(`phone:${digits.slice(-10)}`);
+  }
   if (data.company && data.city) {
-    keys.add(`cc:${data.company.toLowerCase().replace(/[^a-z0-9]/g, '')}_${data.city.toLowerCase().replace(/[^a-z0-9]/g, '')}`);
+    const comp = String(data.company).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\b(ltda|me|epp|eireli|s\/a|sa|inc|llc)\b/g, '').replace(/[^a-z0-9]/g, '');
+    const city = String(data.city).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (comp && city) keys.add(`cc:${comp}_${city}`);
   }
   if (data.website) {
-    keys.add(`web:${data.website.toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '')}`);
+    const web = String(data.website).toLowerCase().trim().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[?#]/)[0].replace(/\/+$/, '');
+    if (web) keys.add(`web:${web}`);
   }
   return keys;
 }
@@ -77,158 +61,33 @@ function isDuplicate(leadData) {
 }
 
 // === GOOGLE MAPS SCRAPER ===
-async function scrapeGoogleMaps(query, maxResults = 20) {
-  const browser = await getBrowser();
-  const page = await browser.newPage();
-
-  try {
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36');
-    await page.setViewport({ width: 1920, height: 1080 });
-
-    const searchUrl = `https://www.google.com/maps/search/${encodeURIComponent(query)}`;
-    await page.goto(searchUrl, { waitUntil: 'networkidle2', timeout: 30000 });
-
-    // Aguardar resultados carregarem
-    await page.waitForSelector('div.Nv2PK, div.THOPZb, a.hfpxzc', { timeout: 10000 }).catch(() => null);
-
-    // Scroll para carregar mais resultados
-    for (let i = 0; i < 3; i++) {
-      await page.evaluate(() => {
-        const scrollable = document.querySelector('div[role="feed"]') || document.documentElement;
-        scrollable.scrollTop += 800;
-      });
-      await new Promise(r => setTimeout(r, 1500));
-    }
-
-    // Extrair dados dos resultados
-    const results = await page.evaluate((max) => {
-      const items = [];
-      const cards = document.querySelectorAll('div.Nv2PK, div.THOPZb, a.hfpxzc');
-
-      cards.forEach((card, index) => {
-        if (index >= max) return;
-
-        const nameEl = card.querySelector('div.fontHeadlineSmall, span.OSrXXb, div.qBF1Pd');
-        const addressEl = card.querySelector('div.W4Efsd, span.OdZJbb, div.rllt__wrapped');
-        const phoneEl = card.querySelector('span.ZazGxb, div.lqhpac');
-        const ratingEl = card.querySelector('span.MW4Dtb, div.F7nice');
-        const reviewsEl = card.querySelector('span.RDApEe, div.Y0A0hc');
-        const websiteEl = card.querySelector('a.yYlJEf, a.csTYVe');
-
-        const name = nameEl ? nameEl.textContent.trim() : '';
-        const address = addressEl ? addressEl.textContent.trim() : '';
-        const phone = phoneEl ? phoneEl.textContent.trim() : '';
-        const rating = ratingEl ? parseFloat(ratingEl.textContent) : null;
-        const reviews = reviewsEl ? parseInt(reviewsEl.textContent.replace(/\D/g, '')) : null;
-        const website = websiteEl ? websiteEl.href : '';
-
-        if (name && name.length > 2 && !name.includes('Google') && !name.includes('Maps')) {
-          items.push({ name, address, phone, rating, reviews, website });
-        }
-      });
-
-      return items;
-    }, maxResults);
-
-    return results;
-  } catch (err) {
-    console.error(`Scraping error for "${query}":`, err.message);
-    return [];
-  } finally {
-    await page.close();
-  }
+async function scrapeGoogleMaps(query, maxResults = 20, options = {}) {
+  return discoverFromGoogleMaps({
+    query,
+    maxResults,
+    location: options.location || '',
+    zones: options.zones || [],
+    language: options.language || 'pt-BR',
+    proxyUrl: options.proxyUrl || null
+  });
 }
 
-// === WEBSITE ENRICHMENT SCRAPER ===
-async function enrichWebsite(url) {
-  if (!url || !url.startsWith('http')) return {};
-
-  const browser = await getBrowser();
-  const page = await browser.newPage();
-
-  try {
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36');
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 15000 });
-
-    const enrichment = await page.evaluate(() => {
-      const result = {};
-      const html = document.documentElement.innerHTML;
-
-      // Emails
-      const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-      const emails = [...new Set((html.match(emailRegex) || []))];
-      const validEmails = emails.filter(e =>
-        !e.includes('example.com') && !e.includes('noreply') &&
-        !e.endsWith('.png') && !e.endsWith('.jpg') && e.length > 5
-      );
-      if (validEmails.length > 0) result.email_found = validEmails[0];
-
-      // Phones
-      const phoneRegex = /(\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})/g;
-      const phones = [...new Set((html.match(phoneRegex) || []).map(p => p.trim()))];
-      if (phones.length > 0) result.phone_found = phones[0];
-
-      // Social links
-      const links = Array.from(document.querySelectorAll('a[href]'));
-      for (const link of links) {
-        const href = (link.href || '').toLowerCase();
-        if (href.includes('instagram.com/') && !href.includes('/p/')) result.instagram_url = link.href.split('?')[0];
-        if (href.includes('facebook.com/') && !href.includes('/share')) result.facebook_url = link.href.split('?')[0];
-        if (href.includes('linkedin.com/')) result.linkedin_url = link.href.split('?')[0];
-        if (href.includes('twitter.com/') || href.includes('x.com/')) result.twitter_url = link.href.split('?')[0];
-        if (href.includes('youtube.com/')) result.youtube_url = link.href.split('?')[0];
-        if (href.includes('yelp.com/biz/')) result.yelp_url = link.href.split('?')[0];
-      }
-
-      // Meta description
-      const metaDesc = document.querySelector('meta[name="description"]');
-      if (metaDesc) result.meta_description = metaDesc.content?.slice(0, 300);
-
-      // Title
-      result.page_title = document.title?.slice(0, 200);
-
-      // Tech stack detection
-      const techStack = [];
-      if (html.includes('wp-content')) techStack.push('WordPress');
-      if (html.includes('wix.com')) techStack.push('Wix');
-      if (html.includes('squarespace')) techStack.push('Squarespace');
-      if (html.includes('shopify')) techStack.push('Shopify');
-      if (html.includes('elementor')) techStack.push('Elementor');
-      if (html.includes('googletagmanager')) techStack.push('GTM');
-      if (html.includes('google-analytics') || html.includes('gtag')) techStack.push('GA');
-      if (html.includes('fbq(')) techStack.push('FB Pixel');
-      if (techStack.length > 0) result.tech_stack = techStack;
-
-      // SSL check
-      result.has_ssl = window.location.protocol === 'https:';
-
-      // Services detection
-      const bodyText = document.body?.textContent?.toLowerCase() || '';
-      const services = [];
-      const keywords = ['ac repair', 'installation', 'maintenance', 'heating', 'furnace', 'heat pump', 'duct cleaning', 'mini split', 'commercial', 'residential'];
-      for (const kw of keywords) {
-        if (bodyText.includes(kw)) services.push(kw);
-      }
-      if (services.length > 0) result.services_offered = services;
-
-      return result;
-    });
-
-    return enrichment;
-  } catch (err) {
-    return { enrichment_error: err.message };
-  } finally {
-    await page.close();
-  }
+// === WEBSITE ENRICHMENT SCRAPER (HYBRID DEEP INSPECTOR) ===
+async function enrichWebsite(url, options = {}) {
+  if (!url) return {};
+  return inspectWebsite(url, options);
 }
 
-// === FULL PIPELINE: SCRAPE + DEDUP + ENRICH + STORE ===
+// === FULL PIPELINE: SCRAPE + DEDUP + DEEP ENRICH + STORE ===
 async function runScrapePipeline(options = {}) {
   const {
-    query = 'HVAC contractor Miami FL',
+    query = 'Clínica Odontológica São Paulo',
+    location = '',
+    niche = null,
     maxResults = 20,
     enrichWebsites = true,
     validateEmails = true,
+    checkSubdomains = false,
     autoStore = true
   } = options;
 
@@ -245,12 +104,11 @@ async function runScrapePipeline(options = {}) {
   };
 
   try {
-    // Step 1: Scrape Google Maps
-    const scraped = await scrapeGoogleMaps(query, maxResults);
+    const scraped = await scrapeGoogleMaps(query, maxResults, { location });
     report.scraped = scraped.length;
+    const inferredCity = inferCityFromQueryOrLocation(query, location);
 
     for (const item of scraped) {
-      // Step 2: Dedup check
       if (isDuplicate(item)) {
         report.duplicates_filtered++;
         continue;
@@ -259,22 +117,38 @@ async function runScrapePipeline(options = {}) {
       let leadData = {
         name: item.name,
         company: item.name,
-        city: 'Miami',
+        category: item.category || null,
+        city: item.city || inferredCity || null,
         phone: item.phone || null,
         source: 'google_maps_headless',
         rating: item.rating,
         reviews: item.reviews,
-        address: item.address
+        address: item.address,
+        maps_url: item.maps_url || null
       };
 
-      // Step 3: Enrich from website
       if (enrichWebsites && item.website) {
         try {
-          const webEnrichment = await enrichWebsite(item.website);
-          leadData = { ...leadData, ...webEnrichment, website: item.website };
+          const webEnrichment = await enrichWebsite(item.website, { niche, checkSubdomains });
+          leadData = {
+            ...leadData,
+            ...webEnrichment,
+            email: webEnrichment.email_found || leadData.email || null,
+            phone: leadData.phone || webEnrichment.phone_found || null,
+            website: item.website
+          };
           report.enriched++;
 
-          // Validate email if found
+          if (webEnrichment.cnpj) {
+            const cnpjInfo = await enrichCnpj(webEnrichment.cnpj);
+            if (cnpjInfo.valid && !cnpjInfo.lookup_failed) {
+              leadData.company_legal_name = cnpjInfo.razao_social;
+              leadData.company_size = cnpjInfo.porte;
+              leadData.decision_makers = cnpjInfo.socios;
+              leadData.city = leadData.city || cnpjInfo.municipio;
+            }
+          }
+
           if (validateEmails && webEnrichment.email_found) {
             const validation = await validateEmail(webEnrichment.email_found, { checkSmtp: false });
             leadData.email_validation = validation;
@@ -285,7 +159,6 @@ async function runScrapePipeline(options = {}) {
         }
       }
 
-      // Step 4: Store lead
       if (autoStore) {
         try {
           const stored = storage.addLead(leadData);
@@ -293,13 +166,12 @@ async function runScrapePipeline(options = {}) {
             report.created++;
             report.leads.push(stored);
 
-            // Store enrichment separately
-            if (leadData.email_found || leadData.instagram_url || leadData.tech_stack) {
+            if (leadData.email_found || leadData.instagram_url || leadData.tech_stack || leadData.whatsapp) {
               storage.addEnrichment({
                 lead_id: stored.id,
                 ...leadData,
                 enrichment_source: 'headless_scraper',
-                confidence_score: 0.85
+                confidence_score: 0.9
               });
             }
           } else {
@@ -313,8 +185,11 @@ async function runScrapePipeline(options = {}) {
 
     report.finished_at = new Date().toISOString();
     storage.logActivity('scraper', 'pipeline_completed', {
-      query, scraped: report.scraped, created: report.created,
-      duplicates: report.duplicates_filtered, enriched: report.enriched
+      query,
+      scraped: report.scraped,
+      created: report.created,
+      duplicates: report.duplicates_filtered,
+      enriched: report.enriched
     });
 
     return report;

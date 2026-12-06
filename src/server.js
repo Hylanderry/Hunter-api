@@ -1,6 +1,6 @@
 /**
- * Lead Prospector API v2.0 - Production Ready
- * Auth tokens + Cache + MCP + Rate Limiting + Multi-format Export
+ * Lead Prospector API v2.0 (with Advanced Segmented Scraper Engine) - Production Ready
+ * Auth tokens + Cache + MCP + Rate Limiting + Multi-format Export + Segmented Scraper Queue
  */
 const express = require('express');
 const cors = require('cors');
@@ -13,8 +13,15 @@ const reportsRouter = require('./routes/reports');
 const emailValidatorRouter = require('./routes/email-validator');
 const scraperRouter = require('./routes/scraper');
 const exportRouter = require('./routes/export');
+
 const storage = require('./services/storage');
-const { validateEmail } = require('./services/email-validator');
+const { inspectWebsite } = require('./services/deep-crawler');
+const { listSignatureCatalog } = require('./services/tech-detector');
+const { listNichePresets } = require('./services/lead-scorer');
+const { buildSegmentedDorks } = require('./services/sources/serp-dorks');
+const { enrichCnpj } = require('./services/sources/cnpj-enricher');
+const { createScrapeJob, getJob, getQueueStatus } = require('./services/scraper-queue');
+
 const { authenticate, requirePermission, loadTokens, saveTokens, generateToken } = require('./middleware/auth');
 const { cache, cacheMiddleware } = require('./middleware/cache');
 
@@ -55,6 +62,7 @@ app.get('/health', (req, res) => {
       status: 'healthy',
       uptime: Math.floor(process.uptime()),
       leads_in_db: leadsCount,
+      scraper_queue: getQueueStatus(),
       response_time_ms: Date.now() - startTime,
       timestamp: new Date().toISOString(),
       version: '2.0.0',
@@ -65,6 +73,58 @@ app.get('/health', (req, res) => {
   }
 });
 
+// === DASHBOARD HTML (no auth) ===
+app.get('/dashboard', (req, res) => {
+  const report = storage.getPipelineReport();
+  const sigCatalog = listSignatureCatalog();
+  const queue = getQueueStatus();
+
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hunter - Lead Prospector API Dashboard</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 32px; }
+    .container { max-width: 1080px; margin: 0 auto; }
+    h1 { color: #38bdf8; margin-bottom: 4px; }
+    .sub { color: #94a3b8; margin-bottom: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 28px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 18px; }
+    .card .val { font-size: 28px; font-weight: 700; color: #f8fafc; }
+    .card .lbl { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+    pre { background: #0b1120; border: 1px solid #1e293b; padding: 14px; border-radius: 8px; overflow-x: auto; color: #7dd3fc; font-size: 13px; }
+    .badge { display: inline-block; background: #0369a1; color: #e0f2fe; padding: 3px 8px; border-radius: 99px; font-size: 12px; margin: 2px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🎯 Hunter — Lead Prospector API</h1>
+    <div class="sub">Self-Hosted Segmented Scraper, System Detector (${sigCatalog.total_signatures}+ signatures), CNPJ & WhatsApp Enricher</div>
+    <div class="grid">
+      <div class="card"><div class="val">${report.total_leads}</div><div class="lbl">Total de Leads</div></div>
+      <div class="card"><div class="val">${report.enrichment_success_rate}%</div><div class="lbl">Taxa de Enriquecimento</div></div>
+      <div class="card"><div class="val">${sigCatalog.total_signatures}</div><div class="lbl">Assinaturas de Sistemas/Tech</div></div>
+      <div class="card"><div class="val">${queue.queued_count + (queue.active_job_id ? 1 : 0)}</div><div class="lbl">Jobs Ativos / Fila</div></div>
+    </div>
+    <div class="card">
+      <h3>Endpoints de Scraping Avançado e Segmentado</h3>
+      <pre>POST /api/scrape/jobs           # Inicia busca segmentada (Maps + SERP Dorks + Filtros de Sistema/Nicho)
+GET  /api/scrape/jobs/:id       # Progresso em tempo real, funil e leads filtrados
+POST /api/scrape/inspect        # Raio-X profundo de site/sistema (Multi-página + Subdomínios + CNPJ + Score)
+POST /api/scrape/dorks/preview  # Gera Dorks segmentados por nicho, cidade e sistema
+GET  /api/scrape/presets        # Lista presets de nicho, categorias de sistemas e tags de oportunidade
+GET  /api/scrape/cnpj/:cnpj     # Valida e enriquece CNPJ na Receita (QSA/Sócios, Porte, CNAE)
+GET  /api/leads?niche=clinicas_saude&opportunity=no_ads_pixel&has_whatsapp=true</pre>
+    </div>
+  </div>
+</body>
+</html>`;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(html);
+});
+
 // Root info (no auth)
 app.get('/', (req, res) => {
   res.json({
@@ -73,6 +133,7 @@ app.get('/', (req, res) => {
     auth: 'Bearer token required for /api/* endpoints',
     endpoints: {
       health: '/health',
+      dashboard: '/dashboard',
       leads: '/api/leads',
       reports: '/api/reports/pipeline',
       tokens: '/api/tokens',
@@ -80,11 +141,17 @@ app.get('/', (req, res) => {
       validate_email: '/api/validate-email',
       validate_emails_batch: '/api/validate-emails',
       disposable_domains: '/api/validate-email/disposable-domains',
+      scrape_presets: '/api/scrape/presets',
+      scrape_inspect: '/api/scrape/inspect',
+      scrape_dorks_preview: '/api/scrape/dorks/preview',
+      scrape_jobs: '/api/scrape/jobs',
+      scrape_cnpj: '/api/scrape/cnpj/:cnpj',
       scrape_run: '/api/scrape/run',
       scrape_status: '/api/scrape/status',
       scrape_enrich: '/api/scrape/enrich',
       scrape_cleanup: '/api/scrape/cleanup',
       export_templates: '/api/export/templates',
+      export_segmented: '/api/export/xlsx?template=segmented',
       export_json: '/api/export/json?template=outreach',
       export_csv: '/api/export/csv?template=crm',
       export_sql: '/api/export/sql?dialect=mysql&template=full',
@@ -110,7 +177,7 @@ app.use('/api/reports', reportsRouter);
 // Email Validator (zero external APIs)
 app.use('/api', emailValidatorRouter);
 
-// Headless Scraper (100% invisible, no visible windows)
+// Advanced Segmented & Headless Scraper
 app.use('/api', scraperRouter);
 
 // Multi-format Export Engine (JSON, CSV, SQL, XLSX + templates)
@@ -175,6 +242,7 @@ app.post('/mcp', authenticate, express.json(), async (req, res) => {
       }
       case 'leads_create': {
         const lead = storage.addLead(params);
+        cache.clear();
         storage.logActivity('mcp', 'lead_created', { lead_id: lead.id, company: lead.company });
         return res.json({ result: lead });
       }
@@ -186,7 +254,39 @@ app.post('/mcp', authenticate, express.json(), async (req, res) => {
       }
       case 'enrichment_add': {
         const enrichment = storage.addEnrichment(params);
+        cache.clear();
         return res.json({ result: enrichment });
+      }
+      case 'scrape_presets': {
+        return res.json({
+          result: {
+            niches: listNichePresets(),
+            technologies: listSignatureCatalog()
+          }
+        });
+      }
+      case 'scrape_inspect': {
+        if (!params?.url) return res.status(400).json({ error: 'params.url is required' });
+        const inspection = await inspectWebsite(params.url, params);
+        return res.json({ result: inspection });
+      }
+      case 'scrape_dorks_preview': {
+        return res.json({ result: { dorks: buildSegmentedDorks(params || {}) } });
+      }
+      case 'scrape_job_start': {
+        const job = createScrapeJob(params || {});
+        return res.json({ result: { job_id: job.id, status: job.status, config: job.config } });
+      }
+      case 'scrape_job_status': {
+        if (!params?.job_id) return res.status(400).json({ error: 'params.job_id is required' });
+        const job = getJob(params.job_id);
+        if (!job) return res.status(404).json({ error: 'Job not found' });
+        return res.json({ result: job });
+      }
+      case 'cnpj_lookup': {
+        if (!params?.cnpj) return res.status(400).json({ error: 'params.cnpj is required' });
+        const data = await enrichCnpj(params.cnpj);
+        return res.json({ result: data });
       }
       case 'pipeline_report': {
         const report = storage.getPipelineReport();
@@ -200,18 +300,32 @@ app.post('/mcp', authenticate, express.json(), async (req, res) => {
         return res.json({
           result: {
             tools: [
-              { name: 'leads_search', description: 'Search leads with filters (status, source, city)' },
-              { name: 'leads_create', description: 'Create a new lead with auto-dedup' },
+              { name: 'leads_search', description: 'Search leads with advanced filters (status, source, city, niche, tech, missing_tech, opportunity, has_whatsapp, min_score, q)' },
+              { name: 'leads_create', description: 'Create a new lead with multi-key auto-dedup' },
               { name: 'leads_get', description: 'Get lead details with enrichments' },
               { name: 'enrichment_add', description: 'Add enrichment data to a lead' },
-              { name: 'pipeline_report', description: 'Get full pipeline metrics' },
+              { name: 'scrape_presets', description: 'List niche presets and 95+ system/tech signatures' },
+              { name: 'scrape_inspect', description: 'Deep X-Ray of a website/system (multi-page, tech stack, WhatsApp, CNPJ, subdomains, score)' },
+              { name: 'scrape_dorks_preview', description: 'Generate segmented Dorks for niche, city, system, and social channels' },
+              { name: 'scrape_job_start', description: 'Start a concurrent segmented scraping job (discover, urls, re_enrich)' },
+              { name: 'scrape_job_status', description: 'Check status, progress and leads of a scrape job' },
+              { name: 'cnpj_lookup', description: 'Validate and enrich Brazilian CNPJ corporate data' },
+              { name: 'pipeline_report', description: 'Get full pipeline metrics including niches, technologies and opportunities' },
               { name: 'activity_log', description: 'Get recent activity log entries' }
             ]
           }
         });
       }
       default:
-        return res.status(400).json({ error: `Unknown method: ${method}`, available: ['leads_search', 'leads_create', 'leads_get', 'enrichment_add', 'pipeline_report', 'activity_log', 'tools_list'] });
+        return res.status(400).json({
+          error: `Unknown method: ${method}`,
+          available: [
+            'leads_search', 'leads_create', 'leads_get', 'enrichment_add',
+            'scrape_presets', 'scrape_inspect', 'scrape_dorks_preview',
+            'scrape_job_start', 'scrape_job_status', 'cnpj_lookup',
+            'pipeline_report', 'activity_log', 'tools_list'
+          ]
+        });
     }
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -230,25 +344,28 @@ app.use((req, res) => {
 });
 
 // === START ===
-app.listen(PORT, HOST, () => {
-  // Ensure tokens exist on startup
-  loadTokens();
+if (require.main === module) {
+  app.listen(PORT, HOST, () => {
+    loadTokens();
 
-  console.log(`\n🚀 Lead Prospector API v2.0.0`);
-  console.log(`📡 http://${HOST}:${PORT}`);
-  console.log(`🔒 Auth: Bearer token (tokens em data/api_tokens.json)`);
-  console.log(`🤖 MCP: POST http://${HOST}:${PORT}/mcp`);
-  console.log(`📤 Export: JSON, CSV, SQL, XLSX via /api/export/:format`);
-  console.log(`⚡ Cache: In-memory TTL`);
-  console.log(`🛡️  Security: Helmet + Rate Limit + CORS\n`);
+    console.log(`\n🚀 Lead Prospector API v2.0.0 (Segmented Scraper Engine)`);
+    console.log(`📡 http://${HOST}:${PORT}`);
+    console.log(`🖥️  Dashboard: http://${HOST}:${PORT}/dashboard`);
+    console.log(`🔒 Auth: Bearer token (tokens em data/api_tokens.json)`);
+    console.log(`🤖 MCP: POST http://${HOST}:${PORT}/mcp`);
+    console.log(`🔎 Segmented Scraper: POST http://${HOST}:${PORT}/api/scrape/jobs | /api/scrape/inspect`);
+    console.log(`📤 Export: JSON, CSV, SQL, XLSX via /api/export/:format`);
+    console.log(`⚡ Cache: In-memory TTL`);
+    console.log(`🛡️  Security: Helmet + Rate Limit + CORS\n`);
 
-  storage.logActivity('api', 'server_started', { host: HOST, port: PORT, version: '2.0.0' });
-});
+    storage.logActivity('api', 'server_started', { host: HOST, port: PORT, version: '2.0.0' });
+  });
 
-process.on('SIGINT', () => {
-  console.log('\n🛑 Shutting down...');
-  storage.logActivity('api', 'server_stopped');
-  process.exit(0);
-});
+  process.on('SIGINT', () => {
+    console.log('\n🛑 Shutting down...');
+    storage.logActivity('api', 'server_stopped');
+    process.exit(0);
+  });
+}
 
 module.exports = app;

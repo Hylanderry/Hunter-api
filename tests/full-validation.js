@@ -5,10 +5,10 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const tokensPath = path.join(__dirname, '../data/api_tokens.json');
-const tokens = JSON.parse(fs.readFileSync(tokensPath, 'utf8'));
+const { loadTokens } = require('../src/middleware/auth');
+const tokens = loadTokens();
 const adminToken = tokens.find(t => t.id === 'admin').token;
-const agentToken = tokens.find(t => t.id === 'openclaw').token;
+const agentToken = (tokens.find(t => t.id === 'openclaw') || tokens.find(t => t.id === 'agent')).token;
 
 function req(method, urlPath, body, token) {
   return new Promise((resolve, reject) => {

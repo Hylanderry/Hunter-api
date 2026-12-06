@@ -10,6 +10,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node tests/full-validation.js",
+    "test:scraper": "node tests/segmented-scraper-validation.js",
+    "test:anti-loop": "node tests/anti-loop-dedup.test.js",
     "cli": "node cli.js",
     "health": "curl http://127.0.0.1:3000/health"
   },
@@ -39,12 +41,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Hylanderry/lead-prospector-api.git"
+    "url": "https://github.com/Hylanderry/Hunter-api.git"
   },
   "bugs": {
-    "url": "https://github.com/Hylanderry/lead-prospector-api/issues"
+    "url": "https://github.com/Hylanderry/Hunter-api/issues"
   },
-  "homepage": "https://github.com/Hylanderry/lead-prospector-api#readme",
+  "homepage": "https://github.com/Hylanderry/Hunter-api#readme",
   "dependencies": {
     "axios": "^1.21.1",
     "cheerio": "^1.2.0",

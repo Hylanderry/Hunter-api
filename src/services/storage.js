@@ -1,6 +1,6 @@
 /**
  * Serviço de armazenamento JSON para Lead Prospector API
- * Armazena dados em arquivos JSON na pasta data/
+ * Armazena dados em arquivos JSON na pasta data/ com suporte a filtros segmentados avançados
  */
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +8,6 @@ const { v4: uuidv4 } = require('uuid');
 
 const DATA_DIR = path.join(__dirname, '../../data');
 
-// Garantir que o diretório de dados existe
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
@@ -20,7 +19,6 @@ const FILES = {
   activity: path.join(DATA_DIR, 'activity_log.json')
 };
 
-// --- Funções auxiliares ---
 function loadJSON(filepath) {
   try {
     if (!fs.existsSync(filepath)) return [];
@@ -34,7 +32,6 @@ function loadJSON(filepath) {
 
 function saveJSON(filepath, data) {
   try {
-    // Garantir encoding UTF-8 correto no Windows
     const jsonStr = JSON.stringify(data, null, 2);
     fs.writeFileSync(filepath, jsonStr, { encoding: 'utf8' });
   } catch (err) {
@@ -47,7 +44,19 @@ function generateId() {
   return uuidv4().slice(0, 8);
 }
 
-// --- Leads ---
+function parseBoolFilter(val) {
+  if (val === true || val === 'true' || val === '1') return true;
+  if (val === false || val === 'false' || val === '0') return false;
+  return null;
+}
+
+function parseCsvList(val) {
+  if (!val) return [];
+  if (Array.isArray(val)) return val.map(v => String(v).trim().toLowerCase()).filter(Boolean);
+  return String(val).split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+}
+
+// --- Leads (com filtragem segmentada avançada) ---
 function getAllLeads(filters = {}) {
   let leads = loadJSON(FILES.leads);
 
@@ -58,7 +67,83 @@ function getAllLeads(filters = {}) {
     leads = leads.filter(l => l.source === filters.source);
   }
   if (filters.city) {
-    leads = leads.filter(l => l.city && l.city.toLowerCase().includes(filters.city.toLowerCase()));
+    leads = leads.filter(l => l.city && l.city.toLowerCase().includes(String(filters.city).toLowerCase()));
+  }
+  if (filters.niche) {
+    const targetNiche = String(filters.niche).toLowerCase();
+    leads = leads.filter(l => (l.niche || '').toLowerCase().includes(targetNiche) || (l.category || '').toLowerCase().includes(targetNiche));
+  }
+  if (filters.priority) {
+    const prio = String(filters.priority).toLowerCase();
+    leads = leads.filter(l => (l.outreach_priority || '').toLowerCase() === prio);
+  }
+  if (filters.min_score !== undefined && filters.min_score !== '') {
+    const minScore = Number(filters.min_score);
+    if (!isNaN(minScore)) leads = leads.filter(l => Number(l.lead_score || 0) >= minScore);
+  }
+  if (filters.min_rating !== undefined && filters.min_rating !== '') {
+    const minRating = Number(filters.min_rating);
+    if (!isNaN(minRating)) leads = leads.filter(l => Number(l.rating || 0) >= minRating);
+  }
+
+  // Tech / System presence filter
+  const reqTech = parseCsvList(filters.tech);
+  if (reqTech.length > 0) {
+    leads = leads.filter(l => {
+      const stack = [...(l.tech_stack || []), ...(l.systems_detected || [])].map(t => t.toLowerCase());
+      return reqTech.some(rt => stack.some(s => s.includes(rt)));
+    });
+  }
+
+  // Tech / System absence filter
+  const missTech = parseCsvList(filters.missing_tech);
+  if (missTech.length > 0) {
+    leads = leads.filter(l => {
+      const stack = [...(l.tech_stack || []), ...(l.systems_detected || [])].map(t => t.toLowerCase());
+      return !missTech.some(mt => stack.some(s => s.includes(mt)));
+    });
+  }
+
+  // Opportunity tags filter
+  const oppTags = parseCsvList(filters.opportunity);
+  if (oppTags.length > 0) {
+    leads = leads.filter(l => {
+      const tags = (l.opportunity_tags || []).map(t => t.toLowerCase());
+      return oppTags.some(ot => tags.includes(ot));
+    });
+  }
+
+  // Contact / Asset boolean filters
+  const wantWhatsapp = parseBoolFilter(filters.has_whatsapp);
+  if (wantWhatsapp !== null) {
+    leads = leads.filter(l => Boolean(l.whatsapp) === wantWhatsapp);
+  }
+
+  const wantEmail = parseBoolFilter(filters.has_email);
+  if (wantEmail !== null) {
+    leads = leads.filter(l => Boolean(l.email) === wantEmail);
+  }
+
+  const wantWebsite = parseBoolFilter(filters.has_website);
+  if (wantWebsite !== null) {
+    leads = leads.filter(l => Boolean(l.website) === wantWebsite);
+  }
+
+  const wantCnpj = parseBoolFilter(filters.has_cnpj);
+  if (wantCnpj !== null) {
+    leads = leads.filter(l => Boolean(l.cnpj) === wantCnpj);
+  }
+
+  // Free-text query search
+  if (filters.q) {
+    const q = String(filters.q).toLowerCase().trim();
+    leads = leads.filter(l => {
+      const corpus = [
+        l.company, l.company_legal_name, l.name, l.email, l.phone, l.whatsapp,
+        l.cnpj, l.website, l.city, l.category, l.niche, l.notes
+      ].filter(Boolean).join(' ').toLowerCase();
+      return corpus.includes(q);
+    });
   }
 
   return leads;
@@ -69,33 +154,58 @@ function getLeadById(id) {
   return leads.find(l => l.id === id) || null;
 }
 
+function canonicalWebsite(raw) {
+  if (!raw) return '';
+  return String(raw)
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split(/[?#]/)[0]
+    .replace(/\/+$/, '');
+}
+
+function canonicalCompany(raw) {
+  if (!raw) return '';
+  return String(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b(ltda|me|epp|eireli|s\/a|sa|inc|llc)\b/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function canonicalCity(raw) {
+  if (!raw) return '';
+  return String(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
 function addLead(leadData) {
   const leads = loadJSON(FILES.leads);
 
-  // Dedup multi-chave: email, phone, company+city, website
+  // Dedup multi-chave canônico: email, cnpj, phone/whatsapp, company+city, website
   const newEmail = (leadData.email || '').toLowerCase().trim();
-  const newPhone = (leadData.phone || '').replace(/\D/g, '');
-  const newCompany = (leadData.company || '').toLowerCase().trim();
-  const newCity = (leadData.city || '').toLowerCase().trim();
-  const newWebsite = (leadData.website || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '').trim();
+  const newCnpj = String(leadData.cnpj || '').replace(/\D/g, '');
+  const newPhone = (leadData.phone || leadData.whatsapp || '').replace(/\D/g, '');
+  const newCompany = canonicalCompany(leadData.company);
+  const newCity = canonicalCity(leadData.city);
+  const newWebsite = canonicalWebsite(leadData.website);
 
   const existing = leads.find(l => {
-    // Match por email
     if (newEmail && l.email && l.email.toLowerCase().trim() === newEmail) return true;
-    // Match por phone (últimos 10 dígitos)
+    if (newCnpj.length === 14 && l.cnpj && String(l.cnpj).replace(/\D/g, '') === newCnpj) return true;
     if (newPhone.length >= 10) {
-      const existingPhone = (l.phone || '').replace(/\D/g, '');
+      const existingPhone = (l.phone || l.whatsapp || '').replace(/\D/g, '');
       if (existingPhone.length >= 10 && existingPhone.slice(-10) === newPhone.slice(-10)) return true;
     }
-    // Match por company + city
     if (newCompany && newCity &&
-        l.company?.toLowerCase().trim() === newCompany &&
-        l.city?.toLowerCase().trim() === newCity) return true;
-    // Match por website
-    if (newWebsite && l.website) {
-      const existingWebsite = l.website.toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '').trim();
-      if (existingWebsite === newWebsite) return true;
-    }
+        canonicalCompany(l.company) === newCompany &&
+        canonicalCity(l.city) === newCity) return true;
+    if (newWebsite && l.website && canonicalWebsite(l.website) === newWebsite) return true;
     return false;
   });
 
@@ -107,16 +217,43 @@ function addLead(leadData) {
     id: leadData.id || generateId(),
     name: leadData.name || '',
     company: leadData.company || '',
+    company_legal_name: leadData.company_legal_name || null,
+    category: leadData.category || null,
+    niche: leadData.niche || null,
     role: leadData.role || null,
-    email: leadData.email || null,
-    phone: leadData.phone || null,
+    decision_makers: leadData.decision_makers || [],
+    email: leadData.email || leadData.email_found || null,
+    phone: leadData.phone || leadData.phone_found || null,
+    whatsapp: leadData.whatsapp || null,
+    whatsapp_url: leadData.whatsapp_url || null,
+    cnpj: leadData.cnpj || null,
+    company_size: leadData.company_size || null,
     website: leadData.website || null,
     city: leadData.city || null,
+    uf: leadData.uf || null,
     address: leadData.address || null,
+    maps_url: leadData.maps_url || null,
+    instagram_url: leadData.instagram_url || null,
+    facebook_url: leadData.facebook_url || null,
+    linkedin_url: leadData.linkedin_url || null,
+    tiktok_url: leadData.tiktok_url || null,
+    youtube_url: leadData.youtube_url || null,
+    twitter_url: leadData.twitter_url || null,
     source: leadData.source || 'manual',
     status: leadData.status || 'new',
-    rating: leadData.rating || null,
-    reviews: leadData.reviews || null,
+    rating: leadData.rating ?? null,
+    reviews: leadData.reviews ?? null,
+    tech_stack: Array.isArray(leadData.tech_stack) ? leadData.tech_stack : [],
+    tech_by_category: leadData.tech_by_category || {},
+    systems_detected: Array.isArray(leadData.systems_detected) ? leadData.systems_detected : [],
+    subdomains: Array.isArray(leadData.subdomains) ? leadData.subdomains : [],
+    has_ssl: leadData.has_ssl ?? null,
+    digital_maturity_score: leadData.digital_maturity_score ?? null,
+    lead_score: leadData.lead_score ?? null,
+    outreach_priority: leadData.outreach_priority || null,
+    opportunity_tags: Array.isArray(leadData.opportunity_tags) ? leadData.opportunity_tags : [],
+    opportunities: Array.isArray(leadData.opportunities) ? leadData.opportunities : [],
+    pain_hypothesis: leadData.pain_hypothesis || null,
     is_partner_agency: leadData.is_partner_agency || false,
     confidence_score: leadData.confidence_score || null,
     dedup_key: `${(leadData.company || '').toLowerCase()}_${(leadData.city || '').toLowerCase()}`,
@@ -175,15 +312,50 @@ function addEnrichment(enrichmentData) {
   const enrichment = {
     id: enrichmentData.id || generateId(),
     lead_id: enrichmentData.lead_id,
+    website: enrichmentData.website || null,
     email_found: enrichmentData.email_found || null,
+    email_validation: enrichmentData.email_validation || null,
     phone_found: enrichmentData.phone_found || null,
+    whatsapp: enrichmentData.whatsapp || null,
+    whatsapp_url: enrichmentData.whatsapp_url || null,
+    cnpj: enrichmentData.cnpj || null,
+    cnpj_details: enrichmentData.cnpj_details || null,
+    contacts: enrichmentData.contacts || null,
+    instagram_url: enrichmentData.instagram_url || null,
+    facebook_url: enrichmentData.facebook_url || null,
     linkedin_url: enrichmentData.linkedin_url || null,
+    twitter_url: enrichmentData.twitter_url || null,
+    youtube_url: enrichmentData.youtube_url || null,
+    tiktok_url: enrichmentData.tiktok_url || null,
+    yelp_url: enrichmentData.yelp_url || null,
+    google_rating: enrichmentData.google_rating ?? null,
+    google_reviews_count: enrichmentData.google_reviews_count ?? null,
     company_size: enrichmentData.company_size || null,
-    industry: enrichmentData.industry || null,
+    industry: enrichmentData.industry || enrichmentData.niche_name || null,
+    niche: enrichmentData.niche || null,
+    services_offered: Array.isArray(enrichmentData.services_offered) ? enrichmentData.services_offered : [],
+    tech_stack: Array.isArray(enrichmentData.tech_stack) ? enrichmentData.tech_stack : [],
+    tech_by_category: enrichmentData.tech_by_category || {},
+    systems_detected: Array.isArray(enrichmentData.systems_detected) ? enrichmentData.systems_detected : [],
+    subdomains: Array.isArray(enrichmentData.subdomains) ? enrichmentData.subdomains : [],
+    has_ssl: enrichmentData.has_ssl ?? null,
+    health: enrichmentData.health || null,
+    crawled_pages: enrichmentData.crawled_pages || [],
+    digital_maturity_score: enrichmentData.digital_maturity_score ?? null,
+    lead_score: enrichmentData.lead_score ?? null,
+    outreach_priority: enrichmentData.outreach_priority || null,
+    opportunity_tags: Array.isArray(enrichmentData.opportunity_tags) ? enrichmentData.opportunity_tags : [],
+    opportunities: Array.isArray(enrichmentData.opportunities) ? enrichmentData.opportunities : [],
     ig_metrics: enrichmentData.ig_metrics || null,
     pain_hypothesis: enrichmentData.pain_hypothesis || null,
     competitors: enrichmentData.competitors || [],
     website_analysis: enrichmentData.website_analysis || null,
+    analysis: enrichmentData.analysis || {
+      digital_maturity_score: enrichmentData.digital_maturity_score ?? null,
+      lead_score: enrichmentData.lead_score ?? null,
+      outreach_priority: enrichmentData.outreach_priority || null,
+      opportunities: enrichmentData.opportunities || []
+    },
     enrichment_source: enrichmentData.enrichment_source || 'manual',
     confidence_score: enrichmentData.confidence_score || null,
     success: enrichmentData.success !== false,
@@ -194,9 +366,19 @@ function addEnrichment(enrichmentData) {
   enrichments.push(enrichment);
   saveJSON(FILES.enrichments, enrichments);
 
-  // Atualizar status do lead se enriquecimento foi bem-sucedido
-  if (enrichment.success) {
-    updateLead(enrichment.lead_id, { status: 'enriched' });
+  if (enrichment.success && enrichment.lead_id) {
+    const leadPatch = { status: 'enriched' };
+    if (enrichment.tech_stack.length > 0) leadPatch.tech_stack = enrichment.tech_stack;
+    if (enrichment.systems_detected.length > 0) leadPatch.systems_detected = enrichment.systems_detected;
+    if (enrichment.opportunity_tags.length > 0) leadPatch.opportunity_tags = enrichment.opportunity_tags;
+    if (enrichment.digital_maturity_score !== null) leadPatch.digital_maturity_score = enrichment.digital_maturity_score;
+    if (enrichment.lead_score !== null) leadPatch.lead_score = enrichment.lead_score;
+    if (enrichment.outreach_priority) leadPatch.outreach_priority = enrichment.outreach_priority;
+    if (enrichment.whatsapp) leadPatch.whatsapp = enrichment.whatsapp;
+    if (enrichment.whatsapp_url) leadPatch.whatsapp_url = enrichment.whatsapp_url;
+    if (enrichment.cnpj) leadPatch.cnpj = enrichment.cnpj;
+    if (enrichment.niche) leadPatch.niche = enrichment.niche;
+    updateLead(enrichment.lead_id, leadPatch);
   }
 
   logActivity('enrichment', 'enrichment_added', {
@@ -233,7 +415,6 @@ function addDraft(draftData) {
   drafts.push(draft);
   saveJSON(FILES.outreach, drafts);
 
-  // Atualizar status do lead
   updateLead(draft.lead_id, { status: 'drafted' });
 
   logActivity('outreach', 'draft_created', { draft_id: draft.id, lead_id: draft.lead_id });
@@ -271,7 +452,6 @@ function logActivity(agent, action, details = {}, success = true) {
 
   logs.push(entry);
 
-  // Manter apenas últimos 1000 registros
   if (logs.length > 1000) {
     logs.splice(0, logs.length - 1000);
   }
@@ -292,26 +472,35 @@ function getPipelineReport() {
   const drafts = loadJSON(FILES.outreach);
   const activity = loadJSON(FILES.activity);
 
-  // Métricas de leads
   const byStatus = {};
   const bySource = {};
+  const byNiche = {};
+  const byPriority = {};
+  const techCounts = {};
+  const oppCounts = {};
 
   leads.forEach(lead => {
     byStatus[lead.status] = (byStatus[lead.status] || 0) + 1;
     bySource[lead.source] = (bySource[lead.source] || 0) + 1;
+    if (lead.niche) byNiche[lead.niche] = (byNiche[lead.niche] || 0) + 1;
+    if (lead.outreach_priority) byPriority[lead.outreach_priority] = (byPriority[lead.outreach_priority] || 0) + 1;
+
+    for (const t of lead.tech_stack || []) {
+      techCounts[t] = (techCounts[t] || 0) + 1;
+    }
+    for (const tag of lead.opportunity_tags || []) {
+      oppCounts[tag] = (oppCounts[tag] || 0) + 1;
+    }
   });
 
-  // Taxa de sucesso do enrichment
   const successfulEnrichments = enrichments.filter(e => e.success).length;
   const enrichmentRate = enrichments.length > 0
     ? Math.round((successfulEnrichments / enrichments.length) * 10000) / 100
     : 0;
 
-  // Drafts e mensagens
   const pendingDrafts = drafts.filter(d => d.status === 'draft').length;
   const sentMessages = drafts.filter(d => d.status === 'sent').length;
 
-  // Últimas atividades por agente
   const lastRuns = {};
   for (let i = activity.length - 1; i >= 0; i--) {
     const agent = activity[i].agent;
@@ -320,10 +509,24 @@ function getPipelineReport() {
     }
   }
 
+  const topTechnologies = Object.entries(techCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 15)
+    .reduce((acc, [k, v]) => ({ ...acc, [k]: v }), {});
+
+  const topOpportunities = Object.entries(oppCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 15)
+    .reduce((acc, [k, v]) => ({ ...acc, [k]: v }), {});
+
   return {
     total_leads: leads.length,
     leads_by_status: byStatus,
     leads_by_source: bySource,
+    leads_by_niche: byNiche,
+    leads_by_priority: byPriority,
+    top_technologies: topTechnologies,
+    top_opportunities: topOpportunities,
     enrichment_success_rate: enrichmentRate,
     drafts_pending: pendingDrafts,
     messages_sent: sentMessages,
@@ -347,7 +550,6 @@ function getSourcesBreakdown() {
     if (lead.status === 'sent') bySource[source].sent++;
   });
 
-  // Calcular taxas
   Object.keys(bySource).forEach(source => {
     const data = bySource[source];
     data.response_rate = data.total > 0
