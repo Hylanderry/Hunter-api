@@ -1,0 +1,44 @@
+services:
+  hunter-api:
+    build: .
+    container_name: hunter-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - HOST=0.0.0.0
+      - PORT=3000
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-hunter}:${POSTGRES_PASSWORD:-hunter_secret}@postgres:5432/${POSTGRES_DB:-hunter_db}
+    volumes:
+      - hunter_data:/app/data
+      - hunter_exports:/app/exports
+    depends_on:
+      - redis
+      - postgres
+
+  redis:
+    image: redis:7-alpine
+    container_name: hunter-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: hunter-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hunter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hunter_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-hunter_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  hunter_data:
+  hunter_exports:
+  redis_data:
+  postgres_data:

@@ -1,0 +1,8 @@
+node_modules
+frontend
+backups
+exports
+data/*.json
+.git
+*.log
+*.zip
