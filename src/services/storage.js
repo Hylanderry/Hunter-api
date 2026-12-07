@@ -30,10 +30,21 @@ function loadJSON(filepath) {
   }
 }
 
+// Lazy reference to cache to prevent stale reads after scraper/lead mutations
+function invalidateApiCache() {
+  try {
+    const { cache } = require('../middleware/cache');
+    cache.clear();
+  } catch (_) {}
+}
+
 function saveJSON(filepath, data) {
   try {
     const jsonStr = JSON.stringify(data, null, 2);
     fs.writeFileSync(filepath, jsonStr, { encoding: 'utf8' });
+    if (filepath === FILES.leads || filepath === FILES.enrichments || filepath === FILES.activity) {
+      invalidateApiCache();
+    }
   } catch (err) {
     console.error(`Erro ao salvar ${filepath}:`, err.message);
     throw err;

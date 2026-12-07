@@ -8,6 +8,7 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: dark;
   --font-sans:              'Inter', system-ui, -apple-system, sans-serif;
 
   /* === Background & Surfaces === */
@@ -156,6 +157,7 @@ h4 { font-size: 1rem;     font-weight: 600; line-height: 1.5;  }
   .btn-ghost { @apply text-text-muted hover:text-text hover:bg-surface; }
   .btn-success { @apply bg-success text-white hover:bg-success/90; }
   .btn-danger { @apply bg-danger text-white hover:bg-danger/90; }
+  .btn-danger-ghost { @apply text-danger hover:bg-danger/10 border border-transparent hover:border-danger/30; }
 
   .input {
     @apply w-full h-9 px-3 bg-surface border border-border rounded-md text-sm text-text
@@ -164,6 +166,31 @@ h4 { font-size: 1rem;     font-weight: 600; line-height: 1.5;  }
            disabled:opacity-40 disabled:cursor-not-allowed
            transition-colors duration-150;
   }
+
+  select.input option {
+    background-color: hsl(var(--color-surface-elevated));
+    color: hsl(var(--color-text));
+  }
+
+  .status-dot { @apply inline-block w-2 h-2 rounded-full shrink-0; }
+  .status-dot-connected { @apply bg-success; }
+  .status-dot-warning { @apply bg-warning; }
+  .status-dot-error { @apply bg-danger; }
+  .status-dot-muted { @apply bg-text-muted/50; }
+
+  .progress-bar { @apply h-1.5 w-full bg-surface-elevated rounded-full overflow-hidden; }
+  .progress-fill { @apply h-full bg-primary rounded-full transition-all duration-300; }
+
+  .tag-chip {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-xs font-medium
+           bg-surface-elevated border border-border text-text-muted;
+  }
+
+  .alert { @apply flex gap-3 p-3 rounded-lg border text-sm; }
+  .alert-info { @apply bg-primary/10 border-primary/25 text-primary; }
+  .alert-success { @apply bg-success/10 border-success/25 text-success; }
+  .alert-warning { @apply bg-warning/10 border-warning/25 text-warning; }
+  .alert-danger { @apply bg-danger/10 border-danger/25 text-danger; }
 
   .label { @apply text-xs font-medium text-text-muted mb-1.5 block; }
   .field { @apply flex flex-col gap-1.5; }
