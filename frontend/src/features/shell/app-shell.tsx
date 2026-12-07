@@ -21,6 +21,7 @@ import {
 import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { hunterApi, queryKeys } from '@/lib/api'
+import { HunterLogo } from '@/components/ui/hunter-logo'
 
 interface NavItem {
   label: string
@@ -79,12 +80,7 @@ export function AppShell() {
       >
         {/* Brand Topbar */}
         <div className="flex items-center justify-between h-14 px-4 border-b border-border/40 shrink-0">
-          <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center shrink-0">
-              <MagnifyingGlass size={16} weight="bold" className="text-primary" />
-            </div>
-            {!collapsed && <span className="font-bold text-sm tracking-tight truncate">Hunter</span>}
-          </div>
+          <HunterLogo size={28} showText={!collapsed} className="overflow-hidden" />
           <button
             className="btn btn-ghost btn-sm p-1 text-text-muted hover:text-text"
             onClick={() => setCollapsed(!collapsed)}
@@ -167,12 +163,7 @@ export function AppShell() {
       {/* Main Content */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         <header className="flex xl:hidden items-center justify-between h-14 px-4 border-b border-border/40 glass-topbar shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 rounded-md bg-primary/20 flex items-center justify-center">
-              <MagnifyingGlass size={14} weight="bold" className="text-primary" />
-            </div>
-            <span className="font-bold text-sm">Hunter</span>
-          </div>
+          <HunterLogo size={24} showText={true} />
           <NavLink to="/app/settings" className="flex items-center gap-2 text-xs text-text-muted">
             <span className={cn('status-dot', apiOnline ? 'status-dot-connected' : 'status-dot-error')} />
             <span>{apiOnline ? 'API Online' : 'Configurar API'}</span>
