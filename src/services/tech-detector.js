@@ -148,15 +148,16 @@ const SIGNATURES = [
   { name: 'Appmax', category: 'payments', patterns: ['appmax.com.br'] },
 
   // --- ANALYTICS & PAID ADS PIXELS ---
-  { name: 'Google Tag Manager', category: 'analytics_ads', patterns: ['googletagmanager.com/gtm.js', 'googletagmanager.com/ns.html'] },
-  { name: 'Google Analytics 4', category: 'analytics_ads', patterns: ['googletagmanager.com/gtag/js', 'G-', 'google-analytics.com/g/collect'] },
-  { name: 'Meta Pixel (Facebook Ads)', category: 'analytics_ads', patterns: ['connect.facebook.net/', 'fbq(', 'facebook.com/tr?id='] },
-  { name: 'Google Ads Conversion', category: 'analytics_ads', patterns: ['googleadservices.com/pagead/conversion', 'AW-'] },
+  { name: 'Google Tag Manager', category: 'analytics_ads', patterns: ['googletagmanager.com/gtm.js', 'googletagmanager.com/ns.html', 'gtm-'] },
+  { name: 'Google Analytics 4', category: 'analytics_ads', patterns: ['googletagmanager.com/gtag/js', 'google-analytics.com/g/collect', 'google-analytics.com/analytics.js'] },
+  { name: 'Meta Pixel (Facebook Ads)', category: 'analytics_ads', patterns: ['connect.facebook.net/', 'fbq(', 'facebook.com/tr?id=', 'facebook.com/tr/?id='], meta: { 'facebook-domain-verification': '' } },
+  { name: 'Google Ads Conversion', category: 'analytics_ads', patterns: ['googleadservices.com/pagead/conversion', 'googleads.g.doubleclick.net', 'gtag(\'config\', \'aw-', 'gtag("config", "aw-'] },
   { name: 'TikTok Pixel', category: 'analytics_ads', patterns: ['analytics.tiktok.com', 'ttq.load'] },
-  { name: 'LinkedIn Insight Tag', category: 'analytics_ads', patterns: ['snap.licdn.com/li.lms-analytics'] },
+  { name: 'LinkedIn Insight Tag', category: 'analytics_ads', patterns: ['snap.licdn.com/li.lms-analytics', '_linkedin_partner_id'] },
   { name: 'Hotjar', category: 'analytics_ads', patterns: ['static.hotjar.com', 'hjSiteSettings'] },
   { name: 'Microsoft Clarity', category: 'analytics_ads', patterns: ['clarity.ms/tag/'] },
   { name: 'PostHog / Mixpanel', category: 'analytics_ads', patterns: ['app.posthog.com', 'cdn.mxpnl.com'] },
+  { name: 'Cookie Consent / CMP', category: 'analytics_ads', patterns: ['cookieyes', 'cdn-cookieyes.com', 'cookiebot.com', 'onetrust', 'cookielaw.org', 'complianz', 'goadopt.io', 'adopt', 'iubenda.com'] },
 
   // --- HOSTING, CDN & SECURITY ---
   { name: 'Cloudflare', category: 'hosting_cdn_security', patterns: ['challenges.cloudflare.com', 'cloudflareinsights.com'], headers: { 'server': 'cloudflare', 'cf-ray': '' } },
@@ -192,7 +193,9 @@ function detectTechnologies({ html = '', headers = {}, url = '', responseTimeMs 
 
   const metaMap = {};
   const scriptSrcs = [];
+  const inlineScripts = [];
   const linkHrefs = [];
+  const technicalSnippets = [];
   const structuredEntities = [];
 
   if ($) {
@@ -202,14 +205,29 @@ function detectTechnologies({ html = '', headers = {}, url = '', responseTimeMs 
       if (name && content) metaMap[name] = content;
     });
 
-    $('script[src]').each((_, el) => {
+    $('script').each((_, el) => {
       const src = $(el).attr('src');
       if (src) scriptSrcs.push(src.toLowerCase());
+      const inline = $(el).html();
+      if (inline && !/application\/ld\+json/i.test($(el).attr('type') || '')) {
+        inlineScripts.push(inline.toLowerCase());
+      }
     });
 
     $('link[href]').each((_, el) => {
       const href = $(el).attr('href');
       if (href) linkHrefs.push(href.toLowerCase());
+    });
+
+    // Technical DOM markers only (avoid matching visible portfolio/blog prose)
+    const headHtml = ($('head').html() || '').toLowerCase();
+    if (headHtml) technicalSnippets.push(headHtml);
+    $('iframe[src], noscript, a[href*="wa.me"], a[href*="whatsapp.com"], a[href*="calendly.com"], a[href*="cal.com"], a[href*="doctoralia"], a[href*="hotmart"], a[href*="kiwify"], a[href*="ifood.com"]').each((_, el) => {
+      technicalSnippets.push(($.html(el) || '').toLowerCase());
+    });
+    $('[data-elementor-type], [data-wf-site], [data-tray-], [id="__next"], [id="root"], [id="app"], [ng-version]').each((_, el) => {
+      const attribs = el.attribs || {};
+      technicalSnippets.push(Object.entries(attribs).map(([k, v]) => `${k}="${v}"`).join(' ').toLowerCase());
     });
 
     $('script[type="application/ld+json"]').each((_, el) => {
@@ -241,7 +259,9 @@ function detectTechnologies({ html = '', headers = {}, url = '', responseTimeMs 
     });
   }
 
-  const combinedAssets = `${htmlLower}\n${scriptSrcs.join('\n')}\n${linkHrefs.join('\n')}`;
+  const combinedAssets = $
+    ? `${technicalSnippets.join('\n')}\n${inlineScripts.join('\n')}\n${scriptSrcs.join('\n')}\n${linkHrefs.join('\n')}`
+    : htmlLower;
 
   const detected = [];
   const byCategory = {};
@@ -251,11 +271,14 @@ function detectTechnologies({ html = '', headers = {}, url = '', responseTimeMs 
 
     // 1. Pattern match on HTML + asset URLs
     if (sig.patterns && sig.patterns.length > 0) {
-      // Special precision check for GA4 / Google Ads prefixes that are case-sensitive in raw HTML
-      if (sig.name === 'Google Analytics 4') {
-        matched = /G-[A-Z0-9]{6,12}/.test(html) || combinedAssets.includes('googletagmanager.com/gtag/js') || combinedAssets.includes('google-analytics.com/g/collect');
+      if (sig.name === 'Google Tag Manager') {
+        matched = /\bGTM-[A-Z0-9]{5,10}\b/.test(html) || combinedAssets.includes('googletagmanager.com/gtm.js') || combinedAssets.includes('googletagmanager.com/ns.html');
+      } else if (sig.name === 'Google Analytics 4') {
+        matched = /\bG-[A-Z0-9]{6,12}\b/.test(html) || combinedAssets.includes('googletagmanager.com/gtag/js') || combinedAssets.includes('google-analytics.com/g/collect');
       } else if (sig.name === 'Google Ads Conversion') {
-        matched = /AW-[0-9]{6,12}/.test(html) || combinedAssets.includes('googleadservices.com/pagead/conversion');
+        matched = /['"`]AW-[0-9]{7,12}['"`]/.test(html) || /\bAW-[0-9]{8,12}\b/.test(html) || combinedAssets.includes('googleadservices.com/pagead/conversion');
+      } else if (sig.name === 'WhatsApp Widget') {
+        matched = sig.patterns.some(p => matchRule(combinedAssets, p)) || /whatsapp\.com\/send|wa\.me\/\d{8,15}/i.test(html);
       } else {
         matched = sig.patterns.some(p => matchRule(combinedAssets, p));
       }
@@ -308,6 +331,18 @@ function detectTechnologies({ html = '', headers = {}, url = '', responseTimeMs 
   const hasSpaMountNode = htmlLower.includes('id="root"') || htmlLower.includes('id="app"') || htmlLower.includes('id="__next"') || htmlLower.includes('ng-version');
   const isSpaShell = Boolean(hasSpaMountNode && visibleBodyText.length < 180 && scriptSrcs.length >= 1);
 
+  // Extract tracking IDs for precise pixel/tag auditing
+  const gtmIds = [...new Set((html.match(/\bGTM-[A-Z0-9]{5,10}\b/g) || []))];
+  const ga4Ids = [...new Set((html.match(/\bG-[A-Z0-9]{6,12}\b/g) || []))];
+  const adsIds = [...new Set((html.match(/\bAW-[0-9]{8,12}\b/g) || []))];
+  const metaPixelIds = [...new Set([
+    ...[...html.matchAll(/fbq\(\s*['"]init['"]\s*,\s*['"](\d{10,20})['"]/gi)].map(m => m[1]),
+    ...[...html.matchAll(/facebook\.com\/tr\/?\?id=(\d{10,20})/gi)].map(m => m[1])
+  ])];
+  const hasCmpConsentBanner = detected.includes('Cookie Consent / CMP');
+  const usesGtm = detected.includes('Google Tag Manager') || gtmIds.length > 0;
+  const usesServerSideGtm = /stape\.io|sgtm\.|metrics\.|gtm\./i.test(scriptSrcs.join('\n'));
+
   // Extract business/vertical systems specifically (scheduling, CRM, chat, e-commerce, payments)
   const systemsDetected = [
     ...(byCategory.scheduling_vertical || []),
@@ -322,6 +357,16 @@ function detectTechnologies({ html = '', headers = {}, url = '', responseTimeMs 
     tech_by_category: byCategory,
     systems_detected: [...new Set(systemsDetected)],
     structured_data: structuredEntities,
+    tracking_audit: {
+      gtm_ids: gtmIds,
+      ga4_ids: ga4Ids,
+      google_ads_ids: adsIds,
+      meta_pixel_ids: metaPixelIds,
+      uses_gtm: usesGtm,
+      uses_server_side_gtm: usesServerSideGtm,
+      has_cmp_consent_banner: hasCmpConsentBanner,
+      has_meta_domain_verification: Boolean(metaMap['facebook-domain-verification'])
+    },
     health: {
       has_ssl: hasSsl,
       ssl_valid: sslValid !== false && urlLower.startsWith('https://'),

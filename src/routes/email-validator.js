@@ -11,14 +11,25 @@ const { requirePermission } = require('../middleware/auth');
 
 // Validate single email
 router.post('/validate-email', requirePermission('read'), async (req, res) => {
-  const { email, checkSmtp = true, checkCatchAll = false } = req.body;
+  const {
+    email,
+    checkSmtp = true,
+    checkCatchAll = true,
+    checkAuthDns = true,
+    strict = false,
+    allowCatchAll,
+    allowUnknown
+  } = req.body;
 
   if (!email) {
     return res.status(400).json({ error: 'Email is required' });
   }
 
   try {
-    const result = await validateEmail(email, { checkSmtp, checkCatchAll });
+    const opts = { checkSmtp, checkCatchAll, checkAuthDns, strict };
+    if (allowCatchAll !== undefined) opts.allowCatchAll = allowCatchAll;
+    if (allowUnknown !== undefined) opts.allowUnknown = allowUnknown;
+    const result = await validateEmail(email, opts);
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -27,7 +38,14 @@ router.post('/validate-email', requirePermission('read'), async (req, res) => {
 
 // Batch validate emails
 router.post('/validate-emails', requirePermission('read'), async (req, res) => {
-  const { emails, concurrency = 3, checkSmtp = true } = req.body;
+  const {
+    emails,
+    concurrency = 3,
+    checkSmtp = true,
+    checkCatchAll = true,
+    checkAuthDns = true,
+    strict = false
+  } = req.body;
 
   if (!Array.isArray(emails) || emails.length === 0) {
     return res.status(400).json({ error: 'emails array is required' });
@@ -38,7 +56,7 @@ router.post('/validate-emails', requirePermission('read'), async (req, res) => {
   }
 
   try {
-    const result = await validateBatch(emails, { concurrency, checkSmtp });
+    const result = await validateBatch(emails, { concurrency, checkSmtp, checkCatchAll, checkAuthDns, strict });
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });

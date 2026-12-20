@@ -71,6 +71,9 @@ function parseCsvList(val) {
 function getAllLeads(filters = {}) {
   let leads = loadJSON(FILES.leads);
 
+  if (filters.campaign_id) {
+    leads = leads.filter(l => l.campaign_id === filters.campaign_id);
+  }
   if (filters.status) {
     leads = leads.filter(l => l.status === filters.status);
   }
@@ -348,6 +351,9 @@ function addEnrichment(enrichmentData) {
     tech_stack: Array.isArray(enrichmentData.tech_stack) ? enrichmentData.tech_stack : [],
     tech_by_category: enrichmentData.tech_by_category || {},
     systems_detected: Array.isArray(enrichmentData.systems_detected) ? enrichmentData.systems_detected : [],
+    tracking_audit: enrichmentData.tracking_audit || null,
+    email_deliverability: enrichmentData.email_deliverability || null,
+    email_dns_auth: enrichmentData.email_dns_auth || null,
     subdomains: Array.isArray(enrichmentData.subdomains) ? enrichmentData.subdomains : [],
     has_ssl: enrichmentData.has_ssl ?? null,
     health: enrichmentData.health || null,
@@ -381,6 +387,9 @@ function addEnrichment(enrichmentData) {
     const leadPatch = { status: 'enriched' };
     if (enrichment.tech_stack.length > 0) leadPatch.tech_stack = enrichment.tech_stack;
     if (enrichment.systems_detected.length > 0) leadPatch.systems_detected = enrichment.systems_detected;
+    if (enrichment.tracking_audit) leadPatch.tracking_audit = enrichment.tracking_audit;
+    if (enrichment.email_deliverability) leadPatch.email_deliverability = enrichment.email_deliverability;
+    if (enrichment.email_dns_auth) leadPatch.email_dns_auth = enrichment.email_dns_auth;
     if (enrichment.opportunity_tags.length > 0) leadPatch.opportunity_tags = enrichment.opportunity_tags;
     if (enrichment.digital_maturity_score !== null) leadPatch.digital_maturity_score = enrichment.digital_maturity_score;
     if (enrichment.lead_score !== null) leadPatch.lead_score = enrichment.lead_score;
@@ -477,8 +486,11 @@ function getActivityLog(limit = 50) {
 }
 
 // --- Reports ---
-function getPipelineReport() {
-  const leads = loadJSON(FILES.leads);
+function getPipelineReport(campaignId = null) {
+  let leads = loadJSON(FILES.leads);
+  if (campaignId) {
+    leads = leads.filter(l => l.campaign_id === campaignId);
+  }
   const enrichments = loadJSON(FILES.enrichments);
   const drafts = loadJSON(FILES.outreach);
   const activity = loadJSON(FILES.activity);
@@ -490,11 +502,34 @@ function getPipelineReport() {
   const techCounts = {};
   const oppCounts = {};
 
+  const byDeliverability = {};
+  let withEmail = 0;
+  let withWhatsapp = 0;
+  let withCnpj = 0;
+  let leadScoreSum = 0;
+  let leadScoreCount = 0;
+  let maturitySum = 0;
+  let maturityCount = 0;
+
   leads.forEach(lead => {
     byStatus[lead.status] = (byStatus[lead.status] || 0) + 1;
     bySource[lead.source] = (bySource[lead.source] || 0) + 1;
     if (lead.niche) byNiche[lead.niche] = (byNiche[lead.niche] || 0) + 1;
     if (lead.outreach_priority) byPriority[lead.outreach_priority] = (byPriority[lead.outreach_priority] || 0) + 1;
+    if (lead.email) withEmail++;
+    if (lead.whatsapp) withWhatsapp++;
+    if (lead.cnpj) withCnpj++;
+    if (lead.email_deliverability) {
+      byDeliverability[lead.email_deliverability] = (byDeliverability[lead.email_deliverability] || 0) + 1;
+    }
+    if (typeof lead.lead_score === 'number') {
+      leadScoreSum += lead.lead_score;
+      leadScoreCount++;
+    }
+    if (typeof lead.digital_maturity_score === 'number') {
+      maturitySum += lead.digital_maturity_score;
+      maturityCount++;
+    }
 
     for (const t of lead.tech_stack || []) {
       techCounts[t] = (techCounts[t] || 0) + 1;
@@ -532,10 +567,20 @@ function getPipelineReport() {
 
   return {
     total_leads: leads.length,
+    with_email: withEmail,
+    with_whatsapp: withWhatsapp,
+    with_cnpj: withCnpj,
+    avg_lead_score: leadScoreCount > 0 ? Math.round((leadScoreSum / leadScoreCount) * 10) / 10 : 0,
+    avg_maturity_score: maturityCount > 0 ? Math.round((maturitySum / maturityCount) * 10) / 10 : 0,
     leads_by_status: byStatus,
+    by_status: byStatus,
     leads_by_source: bySource,
+    by_source: bySource,
     leads_by_niche: byNiche,
+    by_niche: byNiche,
     leads_by_priority: byPriority,
+    by_priority: byPriority,
+    by_deliverability: byDeliverability,
     top_technologies: topTechnologies,
     top_opportunities: topOpportunities,
     enrichment_success_rate: enrichmentRate,

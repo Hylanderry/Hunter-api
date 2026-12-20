@@ -40,8 +40,24 @@ const JUNK_EMAIL_DOMAINS = [
 ];
 
 const JUNK_EMAIL_PREFIXES = [
-  'noreply', 'no-reply', 'donotreply', 'voce@', 'seu@', 'nome@', 'email@', 'teste@', 'test@', 'exemplo@'
+  'noreply', 'no-reply', 'donotreply', 'voce@', 'seu@', 'nome@', 'email@', 'teste@', 'test@', 'exemplo@',
+  'vagas.', 'vagas@', 'trabalheconosco', 'curriculo', 'recrutamento'
 ];
+
+function decodeCfEmail(hex) {
+  try {
+    const clean = String(hex || '').trim();
+    if (clean.length < 4 || clean.length % 2 !== 0) return null;
+    const key = parseInt(clean.slice(0, 2), 16);
+    let out = '';
+    for (let i = 2; i < clean.length; i += 2) {
+      out += String.fromCharCode(parseInt(clean.slice(i, i + 2), 16) ^ key);
+    }
+    return out.includes('@') ? out.toLowerCase().trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 function hasProfilePath(resolvedUrl) {
   try {
@@ -210,11 +226,21 @@ function extractPageSignals(html, pageUrl, rootDomain) {
 
   const combinedText = `${rawHtml}\n${bodyText.replace(/\s*\[\s*at\s*\]\s*/gi, '@').replace(/\s*\(\s*at\s*\)\s*/gi, '@')}`;
 
-  // 1. Emails (mailto + regex)
+  // 1. Emails (mailto + Cloudflare email protection + regex)
   const rawEmails = new Set();
   $('a[href^="mailto:"]').each((_, el) => {
     const href = ($(el).attr('href') || '').replace(/^mailto:/i, '').split('?')[0].trim();
     if (href) rawEmails.add(href.toLowerCase());
+  });
+
+  $('[data-cfemail]').each((_, el) => {
+    const dec = decodeCfEmail($(el).attr('data-cfemail'));
+    if (dec) rawEmails.add(dec);
+  });
+  $('a[href*="/cdn-cgi/l/email-protection#"]').each((_, el) => {
+    const hex = ($(el).attr('href') || '').split('#')[1];
+    const dec = decodeCfEmail(hex);
+    if (dec) rawEmails.add(dec);
   });
 
   const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,10}/g;
@@ -224,7 +250,7 @@ function extractPageSignals(html, pageUrl, rootDomain) {
 
   for (const email of rawEmails) {
     if (email.length < 6 || email.length > 90) continue;
-    if (/\.(png|jpg|jpeg|gif|svg|webp|css|js|woff|woff2|ttf|ico)$/i.test(email)) continue;
+    if (/\.(png|jpg|jpeg|gif|svg|webp|css|js|woff|woff2|ttf|ico|gov\.br|edu\.br)$/i.test(email)) continue;
     if (JUNK_EMAIL_PREFIXES.some(p => email.startsWith(p) || email.includes('noreply'))) continue;
     if (JUNK_EMAIL_DOMAINS.some(d => email.endsWith('@' + d) || email.includes('@' + d))) continue;
     signals.emails.push(email);
@@ -390,17 +416,30 @@ async function fetchHtmlFast(url, timeoutMs = 10000) {
   }
 }
 
-// === STEALTH BROWSER FETCH (PUPPETEER FALLBACK FOR SPAs / JS SITES) ===
+// === STEALTH BROWSER FETCH (PUPPETEER FALLBACK FOR SPAs / JS SITES + NETWORK PIXEL CAPTURE) ===
 async function fetchHtmlBrowser(url, { timeoutMs = 18000, proxyUrl = null } = {}) {
   const start = Date.now();
   const browser = await getStealthBrowser(proxyUrl);
   const page = await browser.newPage();
+  const networkTrackers = new Set();
 
   try {
     await applyStealthPageConfig(page, { blockMedia: true });
+    page.on('request', (req) => {
+      const reqUrl = (req.url() || '').toLowerCase();
+      if (reqUrl.includes('connect.facebook.net') || reqUrl.includes('facebook.com/tr')) networkTrackers.add('Meta Pixel (Facebook Ads)');
+      if (reqUrl.includes('googletagmanager.com/gtm.js')) networkTrackers.add('Google Tag Manager');
+      if (reqUrl.includes('google-analytics.com/g/collect') || reqUrl.includes('googletagmanager.com/gtag/js')) networkTrackers.add('Google Analytics 4');
+      if (reqUrl.includes('googleadservices.com/pagead/conversion') || reqUrl.includes('googleads.g.doubleclick.net')) networkTrackers.add('Google Ads Conversion');
+      if (reqUrl.includes('analytics.tiktok.com')) networkTrackers.add('TikTok Pixel');
+      if (reqUrl.includes('clarity.ms/tag/')) networkTrackers.add('Microsoft Clarity');
+      if (reqUrl.includes('static.hotjar.com')) networkTrackers.add('Hotjar');
+      if (reqUrl.includes('snap.licdn.com/li.lms-analytics')) networkTrackers.add('LinkedIn Insight Tag');
+    });
+
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
-    // Brief settle for SPA hydration
-    await new Promise(r => setTimeout(r, 1200));
+    // Brief settle for SPA hydration & GTM tag firing
+    await new Promise(r => setTimeout(r, 1400));
 
     const html = await page.content();
     const finalUrl = page.url();
@@ -416,6 +455,7 @@ async function fetchHtmlBrowser(url, { timeoutMs = 18000, proxyUrl = null } = {}
       headers,
       finalUrl,
       sslValid,
+      networkTrackers: [...networkTrackers],
       responseTimeMs: Date.now() - start,
       mode: 'headless_stealth'
     };
@@ -427,6 +467,7 @@ async function fetchHtmlBrowser(url, { timeoutMs = 18000, proxyUrl = null } = {}
       headers: {},
       finalUrl: url,
       sslValid: false,
+      networkTrackers: [...networkTrackers],
       responseTimeMs: Date.now() - start,
       error: err.message,
       mode: 'headless_stealth'
@@ -619,6 +660,61 @@ async function inspectWebsite(rawUrl, options = {}) {
     ? await discoverSubdomains(rootDomain)
     : [];
 
+  // Step 3.5: Merge runtime network trackers (if Puppeteer ran) & inspect GTM containers
+  if (Array.isArray(homeResp.networkTrackers) && homeResp.networkTrackers.length > 0) {
+    if (!mergedTechByCat.analytics_ads) mergedTechByCat.analytics_ads = [];
+    for (const nt of homeResp.networkTrackers) {
+      mergedTechSet.add(nt);
+      if (!mergedTechByCat.analytics_ads.includes(nt)) mergedTechByCat.analytics_ads.push(nt);
+    }
+  }
+
+  // Explicit HTTPS probe if URL entered as http:// so we don't report false no_ssl
+  if (!homeTech.health.has_ssl && (homeResp.finalUrl || normalized).startsWith('http://')) {
+    try {
+      const httpsProbeUrl = (homeResp.finalUrl || normalized).replace(/^http:\/\//i, 'https://');
+      const probe = await axios.head(httpsProbeUrl, {
+        timeout: 3500,
+        maxRedirects: 3,
+        validateStatus: (s) => s >= 200 && s < 400
+      });
+      if (probe.status >= 200 && probe.status < 400) {
+        homeTech.health.has_ssl = true;
+        homeTech.health.ssl_valid = true;
+      }
+    } catch (_) {}
+  }
+
+  // Inspect GTM containers if GTM is installed (catches pixels/tags loaded dynamically inside GTM)
+  const trackingAudit = homeTech.tracking_audit || {
+    gtm_ids: [], ga4_ids: [], google_ads_ids: [], meta_pixel_ids: [],
+    uses_gtm: false, uses_server_side_gtm: false, has_cmp_consent_banner: false,
+    has_meta_domain_verification: false
+  };
+  if (trackingAudit.gtm_ids && trackingAudit.gtm_ids.length > 0) {
+    try {
+      const gtmResults = await Promise.all(
+        trackingAudit.gtm_ids.slice(0, 2).map(id => fetchHtmlFast(`https://www.googletagmanager.com/gtm.js?id=${id}`, 3500))
+      );
+      for (const gtmResp of gtmResults) {
+        if (!gtmResp?.ok || !gtmResp.html) continue;
+        const gtmTech = detectTechnologies({ html: gtmResp.html });
+        for (const t of gtmTech.tech_stack || []) mergedTechSet.add(t);
+        for (const [cat, list] of Object.entries(gtmTech.tech_by_category || {})) {
+          if (!mergedTechByCat[cat]) mergedTechByCat[cat] = [];
+          for (const item of list) {
+            if (!mergedTechByCat[cat].includes(item)) mergedTechByCat[cat].push(item);
+          }
+        }
+        const gtmAudit = gtmTech.tracking_audit || {};
+        trackingAudit.ga4_ids = [...new Set([...trackingAudit.ga4_ids, ...(gtmAudit.ga4_ids || [])])];
+        trackingAudit.google_ads_ids = [...new Set([...trackingAudit.google_ads_ids, ...(gtmAudit.google_ads_ids || [])])];
+        trackingAudit.meta_pixel_ids = [...new Set([...trackingAudit.meta_pixel_ids, ...(gtmAudit.meta_pixel_ids || [])])];
+        trackingAudit.inspected_gtm = true;
+      }
+    } catch (_) {}
+  }
+
   // Deduplicate & rank contacts
   const rankedEmails = rankEmails(allEmails, rootDomain);
   const uniquePhones = [...new Set(allPhones.map(p => p.trim()))].slice(0, 8);
@@ -674,6 +770,7 @@ async function inspectWebsite(rawUrl, options = {}) {
     tech_stack: [...mergedTechSet],
     tech_by_category: mergedTechByCat,
     systems_detected: [...mergedSystems],
+    tracking_audit: trackingAudit,
     subdomains,
     structured_data: homeTech.structured_data,
     has_ssl: homeTech.health.has_ssl,

@@ -8,7 +8,8 @@ const storage = require('../services/storage');
 // GET /api/reports/pipeline - Relatório completo do pipeline
 router.get('/pipeline', (req, res) => {
   try {
-    const report = storage.getPipelineReport();
+    const campaignId = req.query.campaign_id ? String(req.query.campaign_id) : null;
+    const report = storage.getPipelineReport(campaignId);
     res.json(report);
   } catch (err) {
     res.status(500).json({ error: err.message });

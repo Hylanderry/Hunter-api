@@ -27,6 +27,12 @@ function Show-Banner {
 }
 
 function Assert-Prerequisites {
+  $candidateDirs = @('D:\tools\node', 'C:\Program Files\nodejs', "$env:LOCALAPPDATA\Programs\nodejs")
+  foreach ($dir in $candidateDirs) {
+    if (Test-Path (Join-Path $dir "node.exe")) {
+      if ($env:PATH -notlike "*$dir*") { $env:PATH = "$dir;$env:PATH" }
+    }
+  }
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     Write-Host "[ERRO] Node.js nao encontrado neste PC!" -ForegroundColor Red
     Write-Host "Instale o Node.js 20+ em: https://nodejs.org/" -ForegroundColor Yellow
@@ -55,8 +61,8 @@ function Stop-HunterProcesses {
     }
   }
 
-  # Also kill any lingering listeners on ports 3000 (API) and 5173 (Frontend)
-  foreach ($port in @(3000, 5173)) {
+  # Also kill any lingering listeners on ports 3000 (API) and 5175 (Frontend)
+  foreach ($port in @(3000, 5175)) {
     try {
       $conns = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
       foreach ($c in $conns) {
@@ -143,9 +149,9 @@ function Start-LocalServers {
 
   Start-Sleep -Seconds 2
 
-  Write-Host "[*] Iniciando Frontend Localhost (http://localhost:5173)..." -ForegroundColor Cyan
+  Write-Host "[*] Iniciando Frontend Localhost (http://127.0.0.1:5175)..." -ForegroundColor Cyan
   $script:FrontendProc = Start-Process -FilePath "cmd.exe" `
-    -ArgumentList "/c", "npm run preview -- --port 5173 --host 127.0.0.1" `
+    -ArgumentList "/c", "npm run preview -- --port 5175 --host 127.0.0.1" `
     -WorkingDirectory $FrontendDir `
     -WindowStyle Hidden `
     -RedirectStandardOutput $webOut `
@@ -153,8 +159,8 @@ function Start-LocalServers {
     -PassThru
 
   Start-Sleep -Seconds 2
-  Write-Host "[OK] Sistema rodando em http://localhost:5173" -ForegroundColor Green
-  Start-Process "http://localhost:5173"
+  Write-Host "[OK] Sistema Self-Hosted rodando em http://127.0.0.1:3000 e http://127.0.0.1:5175" -ForegroundColor Green
+  Start-Process "http://127.0.0.1:3000"
 }
 
 # === MAIN FLOW ===
@@ -169,9 +175,9 @@ while ($true) {
   $webAlive = ($null -ne $script:FrontendProc -and -not $script:FrontendProc.HasExited)
 
   Write-Host ("  Backend API (3000):  " + $(if ($apiAlive) { "ONLINE (PID $($script:BackendProc.Id))" } else { "PARADO" })) -ForegroundColor $(if ($apiAlive) { "Green" } else { "Red" })
-  Write-Host ("  Frontend Web (5173): " + $(if ($webAlive) { "ONLINE (PID $($script:FrontendProc.Id))" } else { "PARADO" })) -ForegroundColor $(if ($webAlive) { "Green" } else { "Red" })
+  Write-Host ("  Frontend Web (5175): " + $(if ($webAlive) { "ONLINE (PID $($script:FrontendProc.Id))" } else { "PARADO" })) -ForegroundColor $(if ($webAlive) { "Green" } else { "Red" })
   Write-Host ""
-  Write-Host "  [1] Abrir painel no navegador (http://localhost:5173)"
+  Write-Host "  [1] Abrir painel no navegador (http://127.0.0.1:3000)"
   Write-Host "  [2] Ver token da API local e logs recentes"
   Write-Host "  [3] Reinstalar todas as dependencias + npm run build"
   Write-Host "  [4] Matar terminais e encerrar tudo" -ForegroundColor Red
@@ -180,7 +186,7 @@ while ($true) {
   $choice = Read-Host "Escolha uma opcao"
   switch ($choice) {
     "1" {
-      Start-Process "http://localhost:5173"
+      Start-Process "http://127.0.0.1:3000"
     }
     "2" {
       $tokensFile = Join-Path $RootDir "data\api_tokens.json"

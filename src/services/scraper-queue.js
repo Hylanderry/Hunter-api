@@ -93,6 +93,7 @@ async function processCandidate(candidate, config) {
     checkSubdomains = false,
     lookupCnpj = true,
     validateEmails = true,
+    campaignId = null,
     forceBrowser = false,
     niche = null,
     keywords = [],
@@ -128,7 +129,12 @@ async function processCandidate(candidate, config) {
   let emailValidation = null;
   if (validateEmails && primaryEmail) {
     try {
-      emailValidation = await validateEmail(primaryEmail, { checkSmtp: false });
+      emailValidation = await validateEmail(primaryEmail, {
+        checkSmtp: true,
+        checkCatchAll: true,
+        checkAuthDns: true,
+        smtpTimeout: 5000
+      });
     } catch (_) {}
   }
 
@@ -194,10 +200,17 @@ async function processCandidate(candidate, config) {
 
   const fullLeadPayload = {
     ...baseLead,
+    campaign_id: campaignId || null,
     niche: evaluation.niche,
     tech_stack: inspection.tech_stack || [],
     tech_by_category: inspection.tech_by_category || {},
     systems_detected: inspection.systems_detected || [],
+    tracking_audit: inspection.tracking_audit || null,
+    email_deliverability: emailValidation?.deliverability || null,
+    email_dns_auth: emailValidation?.steps?.dns_auth ? {
+      has_spf: emailValidation.steps.dns_auth.has_spf,
+      has_dmarc: emailValidation.steps.dns_auth.has_dmarc
+    } : null,
     subdomains: inspection.subdomains || [],
     has_ssl: inspection.has_ssl ?? null,
     digital_maturity_score: evaluation.digital_maturity_score,
@@ -456,6 +469,7 @@ function createScrapeJob(rawConfig = {}) {
     finished_at: null,
     config: {
       mode,
+      campaignId: rawConfig.campaignId || null,
       query: rawConfig.query || '',
       niche: rawConfig.niche || null,
       location: rawConfig.location || '',
@@ -507,12 +521,17 @@ function getJob(jobId) {
   return jobsMap.get(jobId) || null;
 }
 
-function listJobs(limit = 25) {
-  return Array.from(jobsMap.values())
+function listJobs(limit = 25, campaignId = null) {
+  let arr = Array.from(jobsMap.values());
+  if (campaignId) {
+    arr = arr.filter(j => j.config?.campaignId === campaignId);
+  }
+  return arr
     .slice(-limit)
     .reverse()
     .map(j => ({
       id: j.id,
+      campaign_id: j.config?.campaignId || null,
       status: j.status,
       progress_pct: j.progress_pct,
       mode: j.config.mode,

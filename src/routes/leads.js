@@ -24,6 +24,7 @@ router.get('/', (req, res) => {
       has_email,
       has_website,
       has_cnpj,
+      campaign_id,
       q,
       limit
     } = req.query;
@@ -43,6 +44,7 @@ router.get('/', (req, res) => {
       has_email,
       has_website,
       has_cnpj,
+      campaign_id,
       q
     };
 

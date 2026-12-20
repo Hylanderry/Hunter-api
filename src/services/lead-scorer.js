@@ -209,9 +209,13 @@ function evaluateLead(lead = {}, inspection = {}, options = {}) {
     maturity += 8;
   }
 
+  const trackingAudit = inspection.tracking_audit || {};
+  const usesGtmOrServerSide = Boolean(trackingAudit.uses_gtm || trackingAudit.uses_server_side_gtm || (techByCategory.analytics_ads || []).some(t => t.includes('Tag Manager')));
+  const hasCmpConsent = Boolean(trackingAudit.has_cmp_consent_banner || (techByCategory.analytics_ads || []).some(t => t.includes('Cookie Consent')));
+
   const hasAnalytics = (techByCategory.analytics_ads || []).some(t => t.includes('Analytics') || t.includes('Tag Manager') || t.includes('Clarity') || t.includes('Hotjar'));
-  const hasAdsPixel = (techByCategory.analytics_ads || []).some(t => t.includes('Pixel') || t.includes('Ads') || t.includes('Insight'));
-  const hasChat = (techByCategory.chat_support || []).length > 0 || Boolean(contacts.whatsapp || lead.whatsapp);
+  const hasAdsPixel = (techByCategory.analytics_ads || []).some(t => t.includes('Pixel') || t.includes('Ads') || t.includes('Insight')) || Boolean(trackingAudit.has_meta_domain_verification);
+  const hasChat = (techByCategory.chat_support || []).length > 0 || Boolean(contacts.whatsapp || lead.whatsapp || contacts.whatsapp_url);
   const hasCrm = (techByCategory.crm_marketing || []).length > 0;
   const hasVerticalSystem = (techByCategory.scheduling_vertical || []).length > 0 || (techByCategory.ecommerce || []).length > 0;
 
@@ -238,35 +242,37 @@ function evaluateLead(lead = {}, inspection = {}, options = {}) {
       opportunityTags.push('no_ssl');
       opportunities.push('Site sem certificado HTTPS/SSL válido (alerta "Não Seguro" no navegador)');
     }
-    if (!health.is_mobile_friendly) {
+    if (!health.is_mobile_friendly && !health.is_spa_shell) {
       opportunityTags.push('not_mobile_friendly');
       opportunities.push('Site sem configuração responsiva (viewport mobile ausente)');
     }
-    if (!health.has_seo_meta) {
+    if (!health.has_seo_meta && !health.is_spa_shell) {
       opportunityTags.push('weak_seo');
       opportunities.push('SEO básico incompleto (título ou meta description ausentes/curtos)');
     }
-    if (health.response_time_ms && health.response_time_ms > 3500) {
+    if (health.response_time_ms && health.response_time_ms > 5000) {
       opportunityTags.push('slow_website');
-      opportunities.push(`Site lento no carregamento inicial (${health.response_time_ms}ms)`);
+      opportunities.push(`Tempo de resposta elevado no carregamento inicial (${health.response_time_ms}ms)`);
     }
-    if (!hasAnalytics) {
+    if (!hasAnalytics && !hasCmpConsent) {
       opportunityTags.push('no_analytics');
-      opportunities.push('Sem Google Analytics 4 ou Tag Manager instalado');
+      opportunities.push('Sem Google Analytics 4 ou Tag Manager detectado no HTML público');
     }
-    if (!hasAdsPixel) {
-      opportunityTags.push('no_ads_pixel');
-      opportunities.push('Sem pixels de remarketing/tráfego pago (Meta Pixel / Google Ads / TikTok)');
-    } else {
+    if (hasAdsPixel) {
       opportunityTags.push('runs_paid_ads');
+    } else if (usesGtmOrServerSide || hasCmpConsent) {
+      // Never claim "no pixel" when GTM, Server-Side Tracking or LGPD CMP is present
+      opportunityTags.push('tracking_via_gtm_or_cmp');
+    } else {
+      opportunityTags.push('no_ads_pixel');
+      opportunities.push('Sem pixels públicos de remarketing/tráfego pago detectados no HTML');
     }
-    if ((techByCategory.chat_support || []).length === 0) {
+    if (!hasChat && !health.is_spa_shell) {
       opportunityTags.push('no_chat_widget');
-      opportunities.push('Sem botão/widget de WhatsApp ou chatbot de atendimento no site');
+      opportunities.push('Sem botão/widget de WhatsApp ou chatbot de atendimento detectado');
     }
     if (!hasCrm) {
-      opportunityTags.push('no_crm_automation');
-      opportunities.push('Sem automação de marketing/CRM detectada (RD Station, HubSpot, ActiveCampaign, etc.)');
+      opportunityTags.push('no_public_crm_script');
     }
     if (preset && preset.expectedCategories.includes('scheduling_vertical') && (techByCategory.scheduling_vertical || []).length === 0) {
       opportunityTags.push('no_scheduling_system');

@@ -9,6 +9,9 @@ const { promisify } = require('util');
 
 const resolveMx = promisify(dns.resolveMx);
 const resolveNs = promisify(dns.resolveNs);
+const resolveTxt = promisify(dns.resolveTxt);
+const resolve4 = promisify(dns.resolve4);
+const resolve6 = promisify(dns.resolve6);
 
 // === DISPOSABLE EMAIL DOMAINS (local blacklist) ===
 const DISPOSABLE_DOMAINS = new Set([
@@ -156,8 +159,43 @@ const ROLE_PREFIXES = [
   'abuse', 'noreply', 'no-reply', 'marketing', 'team',
   'hello', 'mail', 'enquiries', 'reception', 'management',
   'hr', 'careers', 'jobs', 'press', 'media', 'legal',
-  'compliance', 'privacy', 'security', 'feedback', 'general'
+  'compliance', 'privacy', 'security', 'feedback', 'general',
+  // Portuguese B2B prefixes
+  'contato', 'comercial', 'atendimento', 'financeiro', 'sac',
+  'orcamento', 'contabilidade', 'rh', 'dp', 'fiscal',
+  'vendas', 'suporte', 'administrativo', 'diretoria', 'faleconosco'
 ];
+
+// Simple in-memory caches (TTL 30 min) to avoid hammering MX servers for the same domain
+const CACHE_TTL_MS = 30 * 60 * 1000;
+const mxCache = new Map();
+const catchAllCache = new Map();
+const authDnsCache = new Map();
+let port25ProbeCache = { ts: 0, available: null };
+
+// Detect once every 30 min whether outbound TCP port 25 is open in this environment
+async function isPort25Available(timeoutMs = 2500) {
+  if (process.env.SMTP_PROBE_ENABLED === 'false') return false;
+  if (port25ProbeCache.available !== null && (Date.now() - port25ProbeCache.ts) < CACHE_TTL_MS) {
+    return port25ProbeCache.available;
+  }
+  const available = await new Promise((resolve) => {
+    let done = false;
+    const finish = (val) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { sock.destroy(); } catch (_) {}
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    const sock = net.createConnection(25, 'gmail-smtp-in.l.google.com');
+    sock.once('connect', () => finish(true));
+    sock.once('error', () => finish(false));
+  });
+  port25ProbeCache = { ts: Date.now(), available };
+  return available;
+}
 
 // === SYNTAX VALIDATION ===
 function validateSyntax(email) {
@@ -201,48 +239,151 @@ function isRoleBased(local) {
   return ROLE_PREFIXES.includes(local.toLowerCase());
 }
 
-// === MX RECORD LOOKUP ===
+// === MX RECORD LOOKUP (including Null-MX & MX A/AAAA resolution check) ===
 async function checkMxRecords(domain) {
+  const key = domain.toLowerCase();
+  const cached = mxCache.get(key);
+  if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+    return cached.value;
+  }
+
   try {
     const records = await resolveMx(domain);
     if (!records || records.length === 0) {
-      return { valid: false, error: 'No MX records found', records: [] };
+      const res = { valid: false, error: 'No MX records found', records: [] };
+      mxCache.set(key, { ts: Date.now(), value: res });
+      return res;
+    }
+
+    // RFC 7505 Null MX check (domain explicitly declares it accepts no mail)
+    const validRecords = records.filter(r => r.exchange && r.exchange.trim() !== '.' && r.exchange.trim() !== '');
+    if (validRecords.length === 0) {
+      const res = { valid: false, error: 'Null MX record (domain does not accept email)', records: [] };
+      mxCache.set(key, { ts: Date.now(), value: res });
+      return res;
     }
 
     // Sort by priority (lower = higher priority)
-    const sorted = records.sort((a, b) => a.priority - b.priority);
+    const sorted = validRecords.sort((a, b) => a.priority - b.priority);
+    const primaryMx = sorted[0].exchange.replace(/\.$/, '');
 
-    return {
+    // Verify at least one MX host actually resolves to an IP (catches broken/ghost MX configs)
+    let mxResolves = false;
+    for (const r of sorted.slice(0, 2)) {
+      const host = r.exchange.replace(/\.$/, '');
+      try {
+        const ips = await resolve4(host).catch(() => []);
+        if (ips && ips.length > 0) { mxResolves = true; break; }
+        const ips6 = await resolve6(host).catch(() => []);
+        if (ips6 && ips6.length > 0) { mxResolves = true; break; }
+      } catch (_) {}
+    }
+
+    if (!mxResolves) {
+      const res = {
+        valid: false,
+        error: `MX host (${primaryMx}) does not resolve to any IP (misconfigured mail server)`,
+        records: sorted.map(r => ({ exchange: r.exchange, priority: r.priority })),
+        primary_mx: primaryMx
+      };
+      mxCache.set(key, { ts: Date.now(), value: res });
+      return res;
+    }
+
+    const res = {
       valid: true,
-      records: sorted.map(r => ({ exchange: r.exchange, priority: r.priority })),
-      primary_mx: sorted[0].exchange
+      records: sorted.map(r => ({ exchange: r.exchange.replace(/\.$/, ''), priority: r.priority })),
+      primary_mx: primaryMx
     };
+    mxCache.set(key, { ts: Date.now(), value: res });
+    return res;
   } catch (err) {
     if (err.code === 'ENODATA' || err.code === 'ENOTFOUND') {
-      return { valid: false, error: `Domain has no mail servers (${err.code})`, records: [] };
+      const res = { valid: false, error: `Domain has no mail servers (${err.code})`, records: [] };
+      mxCache.set(key, { ts: Date.now(), value: res });
+      return res;
     }
     return { valid: false, error: `DNS lookup failed: ${err.message}`, records: [] };
   }
 }
 
+// === SPF & DMARC DNS CHECK (verifies whether domain email is properly configured) ===
+async function checkEmailAuthDns(domain) {
+  const key = domain.toLowerCase();
+  const cached = authDnsCache.get(key);
+  if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+    return cached.value;
+  }
+
+  let hasSpf = false;
+  let spfRecord = null;
+  let hasDmarc = false;
+  let dmarcRecord = null;
+
+  try {
+    const txtRecords = await resolveTxt(key).catch(() => []);
+    for (const chunks of txtRecords) {
+      const joined = Array.isArray(chunks) ? chunks.join('') : String(chunks);
+      if (/^v=spf1\b/i.test(joined.trim())) {
+        hasSpf = true;
+        spfRecord = joined.trim();
+        break;
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const dmarcTxt = await resolveTxt(`_dmarc.${key}`).catch(() => []);
+    for (const chunks of dmarcTxt) {
+      const joined = Array.isArray(chunks) ? chunks.join('') : String(chunks);
+      if (/^v=DMARC1\b/i.test(joined.trim())) {
+        hasDmarc = true;
+        dmarcRecord = joined.trim();
+        break;
+      }
+    }
+  } catch (_) {}
+
+  const res = {
+    has_spf: hasSpf,
+    has_dmarc: hasDmarc,
+    configured: hasSpf || hasDmarc,
+    spf_record: spfRecord,
+    dmarc_record: dmarcRecord
+  };
+  authDnsCache.set(key, { ts: Date.now(), value: res });
+  return res;
+}
+
 // === SMTP VERIFICATION (non-intrusive) ===
-async function smtpVerify(email, mxHost, timeout = 10000) {
+async function smtpVerify(email, mxHost, timeout = 10000, options = {}) {
+  const {
+    heloHost = 'mail-check.traxcompany.com.br',
+    mailFrom = 'verify@traxcompany.com.br'
+  } = options;
+
   return new Promise((resolve) => {
     let resolved = false;
-    const result = { verified: false, smtp_response: null, method: 'smtp' };
+    const result = { verified: null, smtp_response: null, method: 'smtp', mx_host: mxHost };
+
+    const finish = (patch = {}) => {
+      if (resolved) return;
+      resolved = true;
+      clearTimeout(timer);
+      Object.assign(result, patch);
+      try { socket.destroy(); } catch (_) {}
+      resolve(result);
+    };
 
     const timer = setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        result.error = 'SMTP timeout';
-        resolve(result);
-      }
+      finish({ verified: null, error: 'SMTP timeout' });
     }, timeout);
 
     const socket = net.createConnection(25, mxHost);
 
     let phase = 'connect';
     let responseBuffer = '';
+    let usedNullFrom = false;
 
     socket.setEncoding('utf8');
     socket.setTimeout(timeout);
@@ -254,94 +395,89 @@ async function smtpVerify(email, mxHost, timeout = 10000) {
     socket.on('data', (data) => {
       responseBuffer += data;
 
-      // Check if we have a complete response (ends with \r\n and code)
-      const lines = responseBuffer.split('\r\n');
-      const lastCompleteLine = lines.filter(l => l.length > 0).pop();
+      // Wait until the final line of a possibly multi-line SMTP reply (code followed by space)
+      const lines = responseBuffer.split(/\r?\n/).filter(l => l.length > 0);
+      if (lines.length === 0) return;
+      const lastCompleteLine = lines[lines.length - 1];
 
-      if (!lastCompleteLine || !/^\d{3}[ -]/.test(lastCompleteLine)) return;
+      if (!/^\d{3} /.test(lastCompleteLine)) return;
 
-      const code = parseInt(lastCompleteLine.substring(0, 3));
+      const code = parseInt(lastCompleteLine.substring(0, 3), 10);
+      responseBuffer = '';
 
       if (phase === 'connect' && code === 220) {
-        // Server greeting received, send EHLO
         phase = 'ehlo';
-        socket.write('EHLO validator.local\r\n');
-        responseBuffer = '';
+        socket.write(`EHLO ${heloHost}\r\n`);
       } else if (phase === 'ehlo' && (code === 250 || code === 220)) {
-        // EHLO accepted, send MAIL FROM
         phase = 'mail_from';
-        socket.write('MAIL FROM:<validator@validator.local>\r\n');
-        responseBuffer = '';
+        socket.write(`MAIL FROM:<${mailFrom}>\r\n`);
       } else if (phase === 'mail_from' && code === 250) {
-        // MAIL FROM accepted, send RCPT TO
         phase = 'rcpt_to';
         socket.write(`RCPT TO:<${email}>\r\n`);
-        responseBuffer = '';
+      } else if (phase === 'mail_from' && !usedNullFrom && (code >= 400)) {
+        // Fallback to RFC 5321 null reverse-path if server rejects specific MAIL FROM
+        usedNullFrom = true;
+        socket.write('MAIL FROM:<>\r\n');
       } else if (phase === 'rcpt_to') {
-        // RCPT TO response tells us if email exists
         phase = 'done';
-        result.smtp_response = `${code} ${lastCompleteLine}`;
+        const patch = { smtp_response: `${code} ${lastCompleteLine}` };
 
-        if (code === 250) {
-          result.verified = true;
-          result.message = 'Email accepted by server';
-        } else if (code === 550 || code === 551 || code === 552 || code === 553) {
-          result.verified = false;
-          result.message = 'Email rejected by server (mailbox not found)';
-        } else if (code === 452) {
-          result.verified = null; // Greylisting / temporary
-          result.message = 'Server returned temporary error (greylisting)';
+        if (code === 250 || code === 251) {
+          patch.verified = true;
+          patch.message = 'Email accepted by server';
+        } else if (code === 550 || code === 551 || code === 552 || code === 553 || code === 554) {
+          patch.verified = false;
+          patch.message = 'Email rejected by server (mailbox not found)';
+        } else if (code === 450 || code === 451 || code === 452) {
+          patch.verified = null;
+          patch.message = 'Server returned temporary error (greylisting)';
         } else {
-          result.verified = null;
-          result.message = `Unexpected response code: ${code}`;
+          patch.verified = null;
+          patch.message = `Unexpected response code: ${code}`;
         }
 
-        socket.write('QUIT\r\n');
-        clearTimeout(timer);
-        if (!resolved) {
-          resolved = true;
-          resolve(result);
-        }
+        try { socket.write('QUIT\r\n'); } catch (_) {}
+        finish(patch);
+      } else if (code >= 400) {
+        finish({
+          verified: null,
+          smtp_response: `${code} ${lastCompleteLine}`,
+          error: `SMTP rejected during ${phase}: ${lastCompleteLine}`
+        });
       }
     });
 
     socket.on('error', (err) => {
-      clearTimeout(timer);
-      if (!resolved) {
-        resolved = true;
-        result.error = `SMTP connection error: ${err.message}`;
-        resolve(result);
-      }
+      finish({ verified: null, error: `SMTP connection error: ${err.message}` });
     });
 
     socket.on('timeout', () => {
-      socket.destroy();
-      clearTimeout(timer);
-      if (!resolved) {
-        resolved = true;
-        result.error = 'SMTP connection timeout';
-        resolve(result);
-      }
+      finish({ verified: null, error: 'SMTP connection timeout' });
     });
 
     socket.on('close', () => {
-      clearTimeout(timer);
-      if (!resolved) {
-        resolved = true;
-        resolve(result);
-      }
+      finish();
     });
   });
 }
 
-// === CATCH-ALL DETECTION ===
+// === CATCH-ALL DETECTION (cached per domain, distinguishes false vs inconclusive) ===
 async function detectCatchAll(domain, mxHost) {
-  // Send to a random nonexistent address to see if domain accepts everything
+  const key = domain.toLowerCase();
+  const cached = catchAllCache.get(key);
+  if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+    return cached.value;
+  }
+
   const randomAddr = `nonexistent_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@${domain}`;
   const result = await smtpVerify(randomAddr, mxHost, 8000);
-
-  // If random address is accepted, domain is catch-all
-  return result.verified === true;
+  const val = result.verified === true
+    ? { is_catch_all: true, tested: true }
+    : result.verified === false
+      ? { is_catch_all: false, tested: true }
+      : { is_catch_all: null, tested: false, reason: result.error || result.message };
+  catchAllCache.set(key, { ts: Date.now(), value: val });
+  return val;
 }
 
 // === MAIN VALIDATION FUNCTION ===
@@ -349,7 +485,11 @@ async function validateEmail(email, options = {}) {
   const startTime = Date.now();
   const {
     checkSmtp = true,
-    checkCatchAll = false,
+    checkCatchAll = true,
+    checkAuthDns = true,
+    strict = false,
+    allowCatchAll = !strict,
+    allowUnknown = !strict,
     smtpTimeout = 10000
   } = options;
 
@@ -357,6 +497,7 @@ async function validateEmail(email, options = {}) {
     email: email,
     timestamp: new Date().toISOString(),
     validation_time_ms: 0,
+    deliverability: 'unknown',
     steps: {}
   };
 
@@ -366,6 +507,7 @@ async function validateEmail(email, options = {}) {
 
   if (!syntax.valid) {
     report.valid = false;
+    report.deliverability = 'undeliverable';
     report.score = 0;
     report.reason = syntax.error;
     report.validation_time_ms = Date.now() - startTime;
@@ -381,6 +523,7 @@ async function validateEmail(email, options = {}) {
 
   if (disposable) {
     report.valid = false;
+    report.deliverability = 'undeliverable';
     report.score = 5;
     report.reason = 'Disposable email domain';
     report.warning = 'This is a temporary/disposable email service';
@@ -392,67 +535,116 @@ async function validateEmail(email, options = {}) {
   const roleBased = isRoleBased(local);
   report.steps.role_based = { is_role_based: roleBased, prefix: local };
 
-  // Step 4: MX Records
-  const mx = await checkMxRecords(domain);
+  // Step 4: MX Records + DNS Auth (SPF/DMARC) in parallel
+  const [mx, authDns] = await Promise.all([
+    checkMxRecords(domain),
+    checkAuthDns ? checkEmailAuthDns(domain) : Promise.resolve(null)
+  ]);
   report.steps.mx = mx;
+  if (authDns) report.steps.dns_auth = authDns;
 
   if (!mx.valid) {
     report.valid = false;
+    report.deliverability = 'undeliverable';
     report.score = 10;
     report.reason = mx.error;
     report.validation_time_ms = Date.now() - startTime;
     return report;
   }
 
-  // Step 5: SMTP Verification (optional but recommended)
-  if (checkSmtp && mx.primary_mx) {
-    const smtp = await smtpVerify(normalized, mx.primary_mx, smtpTimeout);
+  // Step 5: SMTP Verification with outbound port-25 awareness + fallback across top 2 MX hosts
+  const port25Open = checkSmtp ? await isPort25Available() : false;
+
+  if (checkSmtp && port25Open && mx.primary_mx) {
+    const mxCandidates = (mx.records || []).slice(0, 2).map(r => r.exchange);
+    if (mxCandidates.length === 0) mxCandidates.push(mx.primary_mx);
+
+    let smtp = null;
+    let usedMx = mx.primary_mx;
+    for (const host of mxCandidates) {
+      smtp = await smtpVerify(normalized, host, smtpTimeout);
+      usedMx = host;
+      if (smtp.verified !== null || !smtp.error) break;
+    }
     report.steps.smtp = smtp;
 
-    // Step 6: Catch-all detection (only if SMTP says valid)
+    // Step 6: Catch-all detection (only if SMTP says accepted)
     if (checkCatchAll && smtp.verified === true) {
-      const catchAll = await detectCatchAll(domain, mx.primary_mx);
-      report.steps.catch_all = { is_catch_all: catchAll };
+      const catchAll = await detectCatchAll(domain, usedMx);
+      report.steps.catch_all = catchAll;
     }
 
-    // Calculate score
-    let score = 50; // Base score for having valid MX
+    // Calculate score and deliverability classification
+    let score = 50;
 
     if (smtp.verified === true) {
-      score = roleBased ? 75 : 95;
-      report.valid = true;
-      report.reason = 'Email verified via SMTP';
-    } else if (smtp.verified === null) {
-      score = 60;
-      report.valid = true;
-      report.reason = 'SMTP inconclusive (server may use greylisting)';
-      report.warning = smtp.message;
+      if (report.steps.catch_all?.is_catch_all === true) {
+        score = 60;
+        report.valid = allowCatchAll;
+        report.deliverability = 'catch_all_risky';
+        report.reason = 'Domain is catch-all (accepts any address at SMTP handshake; real bounce possible)';
+      } else if (report.steps.catch_all?.is_catch_all === null) {
+        score = 72;
+        report.valid = true;
+        report.deliverability = 'deliverable_unverified_catchall';
+        report.reason = 'Email accepted via SMTP (catch-all check inconclusive)';
+      } else {
+        score = roleBased ? 80 : 95;
+        report.valid = true;
+        report.deliverability = 'deliverable';
+        report.reason = 'Email verified via SMTP (mailbox confirmed)';
+      }
     } else if (smtp.verified === false) {
       score = 15;
       report.valid = false;
+      report.deliverability = 'undeliverable';
       report.reason = 'Email rejected by mail server';
     } else {
       score = 40;
-      report.valid = true;
-      report.reason = 'MX valid but SMTP verification failed';
-      report.warning = smtp.error || 'Could not complete SMTP check';
+      report.valid = allowUnknown;
+      report.deliverability = 'unknown';
+      report.reason = smtp.message ? 'SMTP inconclusive (greylisting)' : 'MX valid but SMTP verification inconclusive';
+      report.warning = smtp.message || smtp.error || 'Could not complete SMTP check';
+    }
+
+    if (authDns && !authDns.configured) {
+      score = Math.max(15, score - 15);
+      report.warning = (report.warning ? report.warning + ' | ' : '') + 'Domain has no SPF or DMARC record configured';
     }
 
     if (roleBased) {
-      score = Math.min(score, 75);
-      report.warning = (report.warning || '') + ' Role-based email (generic, not personal)';
-    }
-
-    if (report.steps.catch_all?.is_catch_all) {
-      score = Math.min(score, 70);
-      report.warning = (report.warning || '') + ' Domain accepts all addresses (catch-all)';
+      score = Math.min(score, 80);
+      report.warning = (report.warning ? report.warning + ' | ' : '') + 'Role-based email (generic, not personal)';
     }
 
     report.score = score;
+  } else if (checkSmtp && !port25Open) {
+    // Outbound port 25 is blocked in this network; fall back cleanly to MX + SPF/DMARC verification
+    report.steps.smtp = {
+      verified: null,
+      port_25_blocked: true,
+      method: 'dns_fallback',
+      message: 'Outbound port 25 blocked in current network; validated via MX IP resolution + SPF/DMARC'
+    };
+    const configured = Boolean(authDns?.configured);
+    if (configured) {
+      report.valid = true;
+      report.deliverability = 'dns_verified';
+      report.score = roleBased ? 65 : 75;
+      report.reason = 'MX resolves + SPF/DMARC configured (SMTP skipped: port 25 blocked)';
+    } else {
+      report.valid = !strict;
+      report.deliverability = 'unconfigured_risky';
+      report.score = 35;
+      report.reason = 'MX exists but domain has no SPF/DMARC configured (SMTP skipped: port 25 blocked)';
+      report.warning = 'Domain lacks SPF and DMARC records';
+    }
   } else {
-    // No SMTP check — score based on MX only
-    report.valid = true;
+    // No SMTP check requested — score based on MX + SPF/DMARC only
+    report.valid = allowUnknown;
+    report.deliverability = authDns?.configured ? 'dns_verified' : 'unknown';
     report.score = roleBased ? 45 : 60;
+    if (authDns && !authDns.configured) report.score = Math.max(20, report.score - 15);
     report.reason = 'MX records valid (SMTP not checked)';
   }
 

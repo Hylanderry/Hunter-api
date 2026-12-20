@@ -168,6 +168,7 @@ router.post('/scrape/jobs', requirePermission('write'), (req, res) => {
   const job = createScrapeJob(body);
   res.status(202).json({
     message: 'Segmented scrape job queued',
+    job,
     job_id: job.id,
     status: job.status,
     mode: job.config.mode,
@@ -177,9 +178,10 @@ router.post('/scrape/jobs', requirePermission('write'), (req, res) => {
 
 router.get('/scrape/jobs', requirePermission('read'), (req, res) => {
   const limit = parseInt(req.query.limit, 10) || 25;
+  const campaignId = req.query.campaign_id ? String(req.query.campaign_id) : null;
   res.json({
     queue: getQueueStatus(),
-    jobs: listJobs(limit)
+    jobs: listJobs(limit, campaignId)
   });
 });
 

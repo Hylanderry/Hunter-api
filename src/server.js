@@ -2,6 +2,8 @@
  * Lead Prospector API v2.0 (with Advanced Segmented Scraper Engine) - Production Ready
  * Auth tokens + Cache + MCP + Rate Limiting + Multi-format Export + Segmented Scraper Queue
  */
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -13,6 +15,9 @@ const reportsRouter = require('./routes/reports');
 const emailValidatorRouter = require('./routes/email-validator');
 const scraperRouter = require('./routes/scraper');
 const exportRouter = require('./routes/export');
+const gmailRouter = require('./routes/gmail');
+const campaignsRouter = require('./routes/campaigns');
+const gmailOAuth = require('./services/gmail-oauth');
 
 const storage = require('./services/storage');
 const { inspectWebsite } = require('./services/deep-crawler');
@@ -62,6 +67,7 @@ app.get('/health', (req, res) => {
       status: 'healthy',
       uptime: Math.floor(process.uptime()),
       leads_in_db: leadsCount,
+      total_leads: leadsCount,
       scraper_queue: getQueueStatus(),
       response_time_ms: Date.now() - startTime,
       timestamp: new Date().toISOString(),
@@ -125,9 +131,13 @@ GET  /api/leads?niche=clinicas_saude&opportunity=no_ads_pixel&has_whatsapp=true<
   res.send(html);
 });
 
-// Root info (no auth)
+// Root: serve Self-Hosted React UI if built, otherwise API info JSON
 app.get('/', (req, res) => {
-  res.json({
+  const indexPath = path.join(__dirname, '..', 'frontend', 'dist', 'index.html');
+  if (fs.existsSync(indexPath)) {
+    return res.sendFile(indexPath);
+  }
+  return res.json({
     name: 'Lead Prospector API',
     version: '2.0.0',
     auth: 'Bearer token required for /api/* endpoints',
@@ -161,6 +171,35 @@ app.get('/', (req, res) => {
   });
 });
 
+// === GOOGLE GMAIL OAUTH2 CALLBACK (public redirect from Google) ===
+app.get('/api/gmail/oauth/callback', async (req, res) => {
+  const { code, error } = req.query;
+  if (error) {
+    return res.redirect(`/gmail?error=${encodeURIComponent(String(error))}`);
+  }
+  if (!code) {
+    return res.status(400).send('Código OAuth2 ausente.');
+  }
+  try {
+    const { email } = await gmailOAuth.handleOAuthCallback(String(code));
+    return res.redirect(`/gmail?connected=${encodeURIComponent(email)}`);
+  } catch (err) {
+    return res.redirect(`/gmail?error=${encodeURIComponent(err.message)}`);
+  }
+});
+
+// === LOCAL SELF-HOSTED SESSION BOOTSTRAP (localhost only) ===
+app.get('/api/local-session', (req, res) => {
+  const host = (req.hostname || '').toLowerCase();
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
+    return res.status(403).json({ error: 'Localhost only' });
+  }
+  const tokens = loadTokens().filter(t => t.active);
+  const admin = tokens.find(t => t.role === 'admin') || tokens[0];
+  if (!admin) return res.status(404).json({ error: 'No active local token' });
+  return res.json({ token: admin.token, role: admin.role });
+});
+
 // === AUTHENTICATED API ROUTES ===
 app.use('/api', authenticate);
 
@@ -182,6 +221,12 @@ app.use('/api', scraperRouter);
 
 // Multi-format Export Engine (JSON, CSV, SQL, XLSX + templates)
 app.use('/api', exportRouter);
+
+// Gmail Multi-Account OAuth2 & Outreach Queue
+app.use('/api', gmailRouter);
+
+// Campaigns / Workspaces
+app.use('/api', campaignsRouter);
 
 // === TOKEN MANAGEMENT ===
 app.get('/api/tokens', requirePermission('config'), (req, res) => {
@@ -331,6 +376,16 @@ app.post('/mcp', authenticate, express.json(), async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// === SELF-HOSTED FRONTEND STATIC SERVING (frontend/dist) ===
+const FRONTEND_DIST = path.join(__dirname, '..', 'frontend', 'dist');
+const FRONTEND_INDEX = path.join(FRONTEND_DIST, 'index.html');
+if (fs.existsSync(FRONTEND_INDEX)) {
+  app.use(express.static(FRONTEND_DIST));
+  app.get(/^\/(?!api|health|mcp|dashboard).*/, (req, res) => {
+    res.sendFile(FRONTEND_INDEX);
+  });
+}
 
 // === ERROR HANDLING ===
 app.use((err, req, res, next) => {

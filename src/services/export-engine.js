@@ -109,6 +109,8 @@ function flattenLead(lead) {
     services_offered: Array.isArray(enr.services_offered) ? enr.services_offered.join(', ') : '',
     tech_stack: Array.isArray(techArr) ? techArr.join(', ') : '',
     systems_detected: Array.isArray(sysArr) ? sysArr.join(', ') : '',
+    tracking_audit: enr.tracking_audit || lead.tracking_audit || null,
+    email_deliverability: enr.email_deliverability || lead.email_deliverability || '',
     subdomains: Array.isArray(subArr) ? subArr.join(', ') : '',
     years_in_business: enr.years_in_business || null,
     license_number: enr.license_number || '',

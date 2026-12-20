@@ -58,8 +58,8 @@ function buildSegmentedDorks(options = {}) {
   } = options;
 
   const preset = niche && NICHE_PRESETS[niche] ? NICHE_PRESETS[niche] : null;
-  const searchTerm = (query || preset?.defaultSearchTerm || '').trim();
-  const cityStr = (location || '').trim();
+  const searchTerm = (query || preset?.defaultSearchTerm || (!preset && niche ? String(niche) : '')).trim();
+  const cityStr = (location || options.city || '').trim();
   const dorks = [];
 
   for (const raw of customDorks) {
