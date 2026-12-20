@@ -1,13 +1,34 @@
-# 🎯 Hunter API & Painel B2B
+# 🎯 Hunter — Prospecção, Enriquecimento & Outreach
 
-Plataforma self-hosted completa para **prospecção segmentada B2B**, **detecção de 116+ tecnologias e sistemas acoplados**, **enriquecimento de CNPJ/WhatsApp/Subdomínios**, **validação local de e-mail**, **painel web operacional** e **MCP para agentes de IA**.
+Plataforma self-hosted completa para **prospecção segmentada**, **campanhas isoladas**, **detecção de 116+ tecnologias e sistemas acoplados**, **enriquecimento de CNPJ/WhatsApp/Subdomínios**, **validação SMTP/DNS de e-mail**, **envio multi-contas Gmail OAuth2** e **MCP para agentes de IA**.
+
+> **Licença Proprietária (`All Rights Reserved`):** Este software não é open source. Cópia, clonagem, redistribuição, uso comercial não autorizado e engenharia reversa são estritamente proibidos conforme `LICENSE`.
+
+---
+
+## 🧠 Papel do Motor Nativo vs. IA Opcional
+
+Uma dúvida comum é **para quê incluir uma API de IA (OpenAI, Claude, Gemini ou Gateway personalizado)** se o Hunter já faz scraping e enriquecimento sozinho:
+
+### 1. O que o Motor Nativo do Hunter já faz 100% sem IA
+- **Scraping & Descoberta:** Google Maps com expansão por zonas (`zones`) e SERP Dorks por nicho, cidade e sistema-alvo.
+- **Enriquecimento Técnico:** Deep Crawl multi-página, detecção de **116+ sistemas/tecnologias** (GTM, GA4, Meta Pixel, Google Ads, WordPress, RD Station, Feegow, etc.), consulta cadastral **CNPJ + QSA (Sócios)** via BrasilAPI/Receita e extração normalizada de WhatsApp/e-mails.
+- **Validação de Entregabilidade:** Sintaxe, registros MX, SPF, DMARC, detecção de catch-all e handshake SMTP real.
+
+### 2. Para quê a IA Opcional serve especificamente
+A IA entra exclusivamente na **camada de inteligência comercial e conversão**:
+1. **Diagnóstico de Dor Personalizado:** Traduz os achados técnicos do Raio-X (ex.: ausência de GTM/Pixel, falta de SSL, ausência de agendamento/CRM) em argumentos comerciais claros e sem jargão técnico excessivo.
+2. **Copywriting 1-a-1 (Anti-Template / Anti-Spam):** Gera assuntos e mensagens únicas para cada empresa com base no nicho, porte e lacunas detectadas no site, evitando envios repetitivos.
+3. **Qualificação Semântica & Triagem de Respostas:** Analisa respostas recebidas no Gmail (interesse real, objeção, pedido de orçamento ou descadastro) e sugere a próxima resposta ou cadência de follow-up com contexto por lead.
 
 ---
 
 ## ✨ Principais Recursos
 
-- **Launcher Automático (`Hunter-Launcher.bat`)** — duplo clique no Windows para instalar todas as dependências (backend + frontend), gerar tokens, rodar `npm run build`, subir tudo em localhost e encerrar os terminais com 1 tecla.
-- **Painel Web Operacional (`frontend/`)** — React + Vite + Tailwind (acesso direto sem tela de login) com Dashboard, Busca Segmentada, Raio-X de Sites/CNPJ, Fila de Tarefas em tempo real, Banco de Leads com filtros avançados, Exportação XLSX/CSV e Auditoria.
+- **Campanhas Isoladas (`/inicio`):** Seletor standalone de campanhas com wizard em 4 etapas (Identidade, Fontes & Regras, Motor & IA Opcional, Confirmação). Cada campanha isola seus próprios jobs, leads, métricas e envios.
+- **Launcher Automático (`Hunter-Launcher.bat`):** Duplo clique no Windows para instalar todas as dependências (backend + frontend), gerar tokens, rodar `npm run build`, subir tudo em localhost (`http://127.0.0.1:3000`) e encerrar os terminais com 1 tecla.
+- **Tabelas Separadas (`/leads`):** Separação automática em `Prontos p/ Envio`, `Fila Outreach & Enviados`, `Risco / Sem E-mail` e `Todos`, com ações em lote e exportação CSV/Excel.
+- **Gmail OAuth2 Multi-Contas (`/gmail`):** Conexão oficial via Google Cloud Console com rotação entre múltiplas contas, controle de cota diária segura (`15/dia`) e leitura de respostas.
 - **Scraper Avançado & Segmentado:**
   - **Google Maps com Expansão por Zonas/Bairros (`zones`)**
   - **Motor de SERP Dorks Segmentados** por nicho, cidade, sistema-alvo e canal (`web`, `instagram`, `linkedin`, `subdomains`)

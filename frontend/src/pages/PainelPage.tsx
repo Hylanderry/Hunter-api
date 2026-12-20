@@ -56,7 +56,7 @@ export default function PainelPage() {
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-foreground">
-            {activeCampaign ? `Painel · ${activeCampaign.name}` : 'Painel Operacional'}
+            {activeCampaign ? `Dashboard · ${activeCampaign.name}` : 'Dashboard'}
           </h1>
           <p className="text-xs text-muted-foreground">
             {activeCampaign

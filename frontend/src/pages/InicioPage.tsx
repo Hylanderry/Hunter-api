@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   useCampaigns,
   useCreateCampaignMutation,
@@ -94,6 +95,8 @@ export default function InicioPage() {
   const saved = loadDraft();
   const [viewMode, setViewMode] = useState<'selector' | 'wizard'>(saved.viewMode || 'selector');
   const [step, setStep] = useState<number>(saved.step || 1);
+  const [stepDir, setStepDir] = useState<1 | -1>(1);
+  const [configTab, setConfigTab] = useState<'motor' | 'ia'>('motor');
 
   const [name, setName] = useState(saved.name || '');
   const [query, setQuery] = useState(saved.query || '');
@@ -201,12 +204,18 @@ export default function InicioPage() {
     navigate('/painel');
   };
 
+  const goToStep = (next: number) => {
+    const clamped = Math.min(4, Math.max(1, next));
+    setStepDir(clamped >= step ? 1 : -1);
+    setStep(clamped);
+  };
+
   const handleNextStep = () => {
     if (step === 1 && !name.trim()) {
       toast.error('Informe o nome da campanha antes de avançar.');
       return;
     }
-    setStep((s) => Math.min(4, s + 1));
+    goToStep(step + 1);
   };
 
   const handleFinishWizard = async () => {
@@ -446,7 +455,7 @@ export default function InicioPage() {
                         <button
                           key={s.n}
                           type="button"
-                          onClick={() => setStep(s.n)}
+                          onClick={() => goToStep(s.n)}
                           className={cn(
                             'w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors cursor-pointer',
                             active ? 'surface-2 text-foreground' : 'text-muted-foreground hover:text-foreground',
@@ -500,7 +509,15 @@ export default function InicioPage() {
                   </div>
                 </aside>
 
-                <section className="lg:col-span-8 surface-1 rounded-xl p-6 space-y-6">
+                <section className="lg:col-span-8 surface-1 rounded-xl p-6 space-y-6 overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={step}
+                      initial={{ opacity: 0, x: stepDir * 16 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: stepDir * -16 }}
+                      transition={{ duration: 0.22, ease: EASE }}
+                    >
                   {step === 1 && (
                     <div className="space-y-4">
                       <div>
@@ -617,12 +634,25 @@ export default function InicioPage() {
                   {step === 3 && (
                     <div className="space-y-4">
                       <div>
-                        <h2 className="text-base font-semibold text-foreground">03. APIs Opcionais (IA, Gateway &amp; MCP)</h2>
+                        <h2 className="text-base font-semibold text-foreground">03. Motor &amp; IA Opcional</h2>
                         <p className="text-xs text-muted-foreground">
-                          Conecte opcionalmente OpenAI, Claude, Gemini ou Gateway próprio, e gerencie a API + MCP nativos do Hunter.
+                          Configure em abas separadas o motor nativo (API + MCP) e, opcionalmente, um provedor de IA para copy e qualificação.
                         </p>
                       </div>
 
+                      <Tabs value={configTab} onValueChange={(v) => setConfigTab(v as 'motor' | 'ia')} className="space-y-4">
+                        <TabsList className="surface-inset grid w-full grid-cols-2 p-1 h-auto">
+                          <TabsTrigger value="motor" className="text-xs gap-1.5 py-1.5">
+                            <Server className="h-3.5 w-3.5" />
+                            Motor Hunter &amp; MCP
+                          </TabsTrigger>
+                          <TabsTrigger value="ia" className="text-xs gap-1.5 py-1.5">
+                            <Bot className="h-3.5 w-3.5" />
+                            IA Externa (Opcional)
+                          </TabsTrigger>
+                        </TabsList>
+
+                        <TabsContent value="motor" className="space-y-4 mt-0">
                       <div className="surface-inset rounded-lg p-4 space-y-3">
                         <div className="flex items-center justify-between gap-3">
                           <div className="flex items-center gap-2.5">
@@ -680,6 +710,18 @@ export default function InicioPage() {
                             </Button>
                           </div>
                         )}
+                      </div>
+
+                      <div className="surface-inset rounded-lg p-3.5 text-xs text-muted-foreground leading-relaxed">
+                        <strong className="text-foreground block mb-1">O que o Motor Nativo já faz sem IA:</strong>
+                        Scraping (Google Maps + SERP Dorks), Deep Crawl do site, detecção de GTM/GA4/Pixels/CMS, consulta CNPJ + sócios (QSA) e validação SMTP + SPF/DMARC.
+                      </div>
+                        </TabsContent>
+
+                        <TabsContent value="ia" className="space-y-4 mt-0">
+                      <div className="surface-inset rounded-lg p-3.5 text-xs text-muted-foreground leading-relaxed">
+                        <strong className="text-foreground block mb-1">Para quê a IA Opcional serve nesta campanha?</strong>
+                        A API já coleta e enriquece os dados. A IA atua na etapa comercial: <strong className="text-foreground">1)</strong> traduz o Raio-X em diagnóstico de dor, <strong className="text-foreground">2)</strong> escreve e-mails 1-a-1 únicos sem cara de spam e <strong className="text-foreground">3)</strong> classifica respostas recebidas no Gmail.
                       </div>
 
                       <div className="surface-inset rounded-lg p-4 flex items-center justify-between gap-4">
@@ -765,6 +807,8 @@ export default function InicioPage() {
                           </div>
                         </div>
                       )}
+                        </TabsContent>
+                      </Tabs>
                     </div>
                   )}
 
@@ -812,12 +856,15 @@ export default function InicioPage() {
                     </div>
                   )}
 
+                    </motion.div>
+                  </AnimatePresence>
+
                   <div className="flex items-center justify-between border-t border-border pt-4">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => (step === 1 ? setViewMode('selector') : setStep((s) => s - 1))}
+                      onClick={() => (step === 1 ? setViewMode('selector') : goToStep(step - 1))}
                       className="h-8 gap-1.5 text-xs"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />

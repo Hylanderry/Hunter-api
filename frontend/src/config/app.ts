@@ -7,13 +7,13 @@ const MINOR = 0;
 const PATCH = 0;
 
 export const APP_CONFIG = {
-  fullName: 'Hunter B2B · Prospecção Inteligente',
-  brandTitle: 'Hunter B2B',
+  fullName: 'Hunter · Prospecção Inteligente',
+  brandTitle: 'Hunter',
   major: MAJOR,
   minor: MINOR,
   patch: PATCH,
   stage: 'Self-Hosted',
   version: `${MAJOR}.${MINOR}.${PATCH}`,
   versionTag: `v${MAJOR}.${MINOR}`,
-  watermark: 'v2.0 · Hunter B2B Self-Hosted',
+  watermark: 'v2.0 · Hunter',
 } as const;

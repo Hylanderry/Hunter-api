@@ -33,15 +33,16 @@ interface NavEntry {
   label: string;
   icon: typeof BarChart3;
   group: 'operacao' | 'outreach' | 'dados' | 'sistema';
+  badge?: string;
 }
 
 const NAV_ITEMS: NavEntry[] = [
-  { to: '/painel', label: 'Painel', icon: BarChart3, group: 'operacao' },
+  { to: '/painel', label: 'Dashboard', icon: BarChart3, group: 'operacao' },
   { to: '/prospeccao', label: 'Prospecção', icon: Crosshair, group: 'operacao' },
   { to: '/jobs', label: 'Jobs & Fila', icon: Activity, group: 'operacao' },
   { to: '/gmail', label: 'Gmail & Envios', icon: Mail, group: 'outreach' },
-  { to: '/followup', label: 'Follow-up', icon: Repeat, group: 'outreach' },
-  { to: '/ia', label: 'Agentes IA', icon: Bot, group: 'outreach' },
+  { to: '/followup', label: 'Follow-up', icon: Repeat, group: 'outreach', badge: 'Em breve' },
+  { to: '/ia', label: 'Agentes IA', icon: Bot, group: 'outreach', badge: 'Em breve' },
   { to: '/leads', label: 'Base de Leads', icon: Database, group: 'dados' },
   { to: '/segmentos', label: 'Segmentos', icon: Layers, group: 'dados' },
   { to: '/auditoria', label: 'Auditoria', icon: ScrollText, group: 'sistema' },
@@ -147,12 +148,17 @@ export function StudioShell({ children }: { children: ReactNode }) {
                     <Icon className="h-4 w-4 shrink-0 stroke-[1.75]" />
                     <span
                       className={cn(
-                        'truncate transition-opacity duration-150',
+                        'truncate flex-1 transition-opacity duration-150',
                         isCollapsed ? 'opacity-0 w-0 overflow-hidden' : 'opacity-100',
                       )}
                     >
                       {item.label}
                     </span>
+                    {!isCollapsed && item.badge && (
+                      <span className="shrink-0 rounded border border-border bg-secondary/80 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                        {item.badge}
+                      </span>
+                    )}
                   </NavLink>
                 );
               })}
@@ -207,7 +213,31 @@ export function StudioShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <nav className="flex-1 overflow-hidden px-2 py-3">{renderNavGroups(collapsed)}</nav>
+        {/* Abinha de Campanha ativa abaixo do Hunter (igual seleção de canal) */}
+        {!collapsed && (
+          <div className="shrink-0 border-b border-border px-2.5 py-2">
+            <button
+              type="button"
+              onClick={() => navigate('/inicio')}
+              className="w-full flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/50 px-2.5 py-1.5 text-left hover:border-foreground/25 transition-colors cursor-pointer"
+              title="Trocar ou criar campanha"
+            >
+              <div className="min-w-0">
+                <div className="text-[9px] font-mono uppercase tracking-wider text-muted-foreground">
+                  Campanha ativa
+                </div>
+                <div className="text-xs font-medium text-foreground truncate">
+                  {activeCampaign ? activeCampaign.name : 'Selecionar campanha'}
+                </div>
+              </div>
+              <span className="shrink-0 rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                Trocar
+              </span>
+            </button>
+          </div>
+        )}
+
+        <nav className="flex-1 overflow-hidden px-2 py-2.5">{renderNavGroups(collapsed)}</nav>
 
         <div className="shrink-0 border-t border-border p-2">
           <div className="flex items-center justify-between gap-1.5">
@@ -295,7 +325,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
             >
               <Menu className="h-4 w-4" />
             </button>
-            <span className="font-medium text-muted-foreground truncate hidden sm:inline">Hunter B2B</span>
+            <span className="font-medium text-muted-foreground truncate hidden sm:inline">Hunter</span>
             <span className="hidden sm:inline text-muted-foreground/40">/</span>
             <span className="font-medium text-foreground truncate">{activeRoute.label}</span>
           </div>
