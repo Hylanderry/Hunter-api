@@ -3,7 +3,9 @@ import type {
   ApiTokenInfo,
   Campaign,
   CnpjDetails,
+  CronTask,
   EmailValidationResult,
+  GlobalApiSettings,
   GmailAccount,
   GmailConfig,
   GmailInboxMessage,
@@ -299,6 +301,59 @@ export const hunterApi = {
   getCacheStats: () => apiRequest<Record<string, unknown>>('/api/cache/stats'),
 
   clearCache: () => apiRequest<{ cleared: boolean }>('/api/cache/clear', { method: 'POST' }),
+
+  // Crons & Global Settings
+  getCrons: (campaignId?: string | null) =>
+    apiRequest<{ crons: CronTask[] }>(
+      campaignId ? `/api/crons?campaign_id=${encodeURIComponent(campaignId)}` : '/api/crons',
+    ),
+
+  createCron: (payload: {
+    campaign_id?: string | null;
+    name: string;
+    type: 'collect' | 'enrich_ai';
+    interval_minutes: number;
+    query?: string;
+    location?: string;
+    niche?: string | null;
+    maxResults?: number;
+    filters?: Record<string, unknown>;
+  }) =>
+    apiRequest<{ cron: CronTask }>('/api/crons', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateCron: (id: string, patch: Partial<CronTask>) =>
+    apiRequest<{ cron: CronTask }>(`/api/crons/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+
+  runCronNow: (id: string) =>
+    apiRequest<{ cron: CronTask }>(`/api/crons/${encodeURIComponent(id)}/run`, {
+      method: 'POST',
+    }),
+
+  deleteCron: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/api/crons/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  getGlobalSettings: () => apiRequest<GlobalApiSettings>('/api/settings/global'),
+
+  saveGlobalSettings: (payload: {
+    ai_provider?: string;
+    ai_api_key?: string;
+    ai_base_url?: string;
+    ai_model?: string;
+    api_enabled?: boolean;
+    mcp_enabled?: boolean;
+  }) =>
+    apiRequest<GlobalApiSettings>('/api/settings/global', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   downloadExport: async (format: 'csv' | 'xlsx' | 'json') => {
     const { baseUrl } = getApiConfig();

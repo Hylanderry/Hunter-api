@@ -419,27 +419,62 @@ function matchesSegmentation(lead = {}, enrichment = {}, filters = {}) {
     if (!ok) reasons.push(`missing_opportunity_tag:${filters.opportunityTags.join(',')}`);
   }
 
-  // 6. Contact & Entity flags
+  // 6. Contact & Entity flags (tri-state: true = required, false = excluded, undefined/null = neutral)
+  const hasPhone = Boolean(lead.phone || enrichment.phone_found || lead.whatsapp || enrichment.whatsapp);
   const hasWhatsapp = Boolean(lead.whatsapp || enrichment.whatsapp || oppTags.includes('has_whatsapp'));
   const hasEmail = Boolean(lead.email || enrichment.email_found || oppTags.includes('has_email'));
   const hasWebsite = Boolean((lead.website || enrichment.website) && !oppTags.includes('no_website'));
   const hasCnpj = Boolean(lead.cnpj || enrichment.cnpj || oppTags.includes('has_cnpj'));
+  const socialLinksObj = enrichment.social_links || lead.social_links || {};
+  const detectedSocialKeys = [
+    ...Object.keys(socialLinksObj).filter((k) => Boolean(socialLinksObj[k])),
+    ...['instagram_url', 'facebook_url', 'linkedin_url', 'tiktok_url', 'youtube_url', 'twitter_url', 'threads_url', 'pinterest_url'].filter(
+      (k) => Boolean(lead[k] || enrichment[k]),
+    ),
+  ];
+  const uniqueSocialKeys = [...new Set(detectedSocialKeys)];
+  const hasSocial = uniqueSocialKeys.length > 0;
 
+  if (filters.hasPhone === true && !hasPhone) reasons.push('missing_phone');
+  if (filters.hasPhone === false && hasPhone) reasons.push('already_has_phone');
   if (filters.hasWhatsapp === true && !hasWhatsapp) reasons.push('missing_whatsapp');
   if (filters.hasWhatsapp === false && hasWhatsapp) reasons.push('already_has_whatsapp');
   if (filters.hasEmail === true && !hasEmail) reasons.push('missing_email');
+  if (filters.hasEmail === false && hasEmail) reasons.push('already_has_email');
   if (filters.hasWebsite === true && !hasWebsite) reasons.push('missing_website');
   if (filters.hasWebsite === false && hasWebsite) reasons.push('already_has_website');
+  if (filters.hasSocial === true && !hasSocial) reasons.push('missing_social');
+  if (filters.hasSocial === false && hasSocial) reasons.push('already_has_social');
   if (filters.hasCnpj === true && !hasCnpj) reasons.push('missing_cnpj');
+  if (filters.hasCnpj === false && hasCnpj) reasons.push('already_has_cnpj');
 
-  // 7. Numeric thresholds
-  const rating = Number(lead.rating || enrichment.google_rating || 0);
-  const reviews = Number(lead.reviews || enrichment.google_reviews || 0);
+  if (Array.isArray(filters.requiredSocials) && filters.requiredSocials.length > 0) {
+    const ok = filters.requiredSocials.some((rs) =>
+      uniqueSocialKeys.some((k) => k.toLowerCase().includes(String(rs).toLowerCase())),
+    );
+    if (!ok) reasons.push(`missing_social_platform:${filters.requiredSocials.join(',')}`);
+  }
+
+  // 7. Numeric thresholds (distinguish null/missing from 0)
+  const rawRating = lead.rating ?? enrichment.google_rating ?? null;
+  const rawReviews = lead.reviews ?? enrichment.google_reviews ?? null;
+  const rating = rawRating !== null && rawRating !== undefined && rawRating !== '' ? Number(rawRating) : null;
+  const reviews = rawReviews !== null && rawReviews !== undefined && rawReviews !== '' ? Number(rawReviews) : null;
   const leadScore = Number(enrichment.lead_score ?? lead.lead_score ?? 0);
   const maturityScore = Number(enrichment.digital_maturity_score ?? lead.digital_maturity_score ?? 0);
 
-  if (filters.minRating && rating < Number(filters.minRating)) reasons.push(`rating_below_${filters.minRating}`);
-  if (filters.minReviews && reviews < Number(filters.minReviews)) reasons.push(`reviews_below_${filters.minReviews}`);
+  if (filters.minRating !== undefined && filters.minRating !== null && filters.minRating !== '') {
+    if (rating === null || rating < Number(filters.minRating)) reasons.push(`rating_below_${filters.minRating}`);
+  }
+  if (filters.maxRating !== undefined && filters.maxRating !== null && filters.maxRating !== '') {
+    if (rating !== null && rating > Number(filters.maxRating)) reasons.push(`rating_above_${filters.maxRating}`);
+  }
+  if (filters.minReviews !== undefined && filters.minReviews !== null && filters.minReviews !== '') {
+    if (reviews === null || reviews < Number(filters.minReviews)) reasons.push(`reviews_below_${filters.minReviews}`);
+  }
+  if (filters.maxReviews !== undefined && filters.maxReviews !== null && filters.maxReviews !== '') {
+    if (reviews !== null && reviews > Number(filters.maxReviews)) reasons.push(`reviews_above_${filters.maxReviews}`);
+  }
   if (filters.minLeadScore && leadScore < Number(filters.minLeadScore)) reasons.push(`lead_score_below_${filters.minLeadScore}`);
   if (filters.maxMaturityScore !== undefined && filters.maxMaturityScore !== null && maturityScore > Number(filters.maxMaturityScore)) {
     reasons.push(`maturity_above_${filters.maxMaturityScore}`);

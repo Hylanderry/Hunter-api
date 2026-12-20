@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Copy, Download, KeyRound, Palette, Plus, Save, Server, Shield, Trash2 } from 'lucide-react';
+import { Bot, Check, Copy, Download, KeyRound, Palette, Plus, Save, Server, Shield, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useHunterHealth, useTokens } from '@/hooks/useHunterData';
+import { Switch } from '@/components/ui/switch';
+import { useGlobalSettings, useHunterHealth, useTokens } from '@/hooks/useHunterData';
 import { getApiConfig, hunterApi, saveApiConfig } from '@/lib/hunterApi';
 import { useStudioUIStore } from '@/stores/studioStore';
 
@@ -16,7 +17,49 @@ export default function ConfiguracoesPage() {
   const [token, setToken] = useState(initial.token);
   const health = useHunterHealth();
   const tokensQuery = useTokens();
+  const globalSettings = useGlobalSettings();
   const setThemeModalOpen = useStudioUIStore((s) => s.setThemeModalOpen);
+
+  const [aiProvider, setAiProvider] = useState('none');
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [aiBaseUrl, setAiBaseUrl] = useState('');
+  const [aiModel, setAiModel] = useState('');
+  const [globalApiEnabled, setGlobalApiEnabled] = useState(true);
+  const [globalMcpEnabled, setGlobalMcpEnabled] = useState(true);
+  const [savingGlobal, setSavingGlobal] = useState(false);
+  const [copiedMcp, setCopiedMcp] = useState(false);
+
+  useEffect(() => {
+    if (globalSettings.data) {
+      setAiProvider(globalSettings.data.ai_provider || 'none');
+      setAiBaseUrl(globalSettings.data.ai_base_url || '');
+      setAiModel(globalSettings.data.ai_model || '');
+      setGlobalApiEnabled(globalSettings.data.api_enabled !== false);
+      setGlobalMcpEnabled(globalSettings.data.mcp_enabled !== false);
+    }
+  }, [globalSettings.data]);
+
+  const handleSaveGlobal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingGlobal(true);
+    try {
+      await hunterApi.saveGlobalSettings({
+        ai_provider: aiProvider,
+        ai_api_key: aiApiKey.trim() || undefined,
+        ai_base_url: aiBaseUrl.trim(),
+        ai_model: aiModel.trim(),
+        api_enabled: globalApiEnabled,
+        mcp_enabled: globalMcpEnabled,
+      });
+      setAiApiKey('');
+      globalSettings.refetch();
+      toast.success('Configurações globais de API & MCP salvas.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar configurações globais');
+    } finally {
+      setSavingGlobal(false);
+    }
+  };
 
   const [newTokenName, setNewTokenName] = useState('');
   const [newTokenRole, setNewTokenRole] = useState('operator');
@@ -174,6 +217,108 @@ export default function ConfiguracoesPage() {
           </div>
         </div>
       </div>
+
+      {/* Configurações Gerais de API & MCP (Todos os Projetos) */}
+      <form onSubmit={handleSaveGlobal} className="surface-1 p-5 rounded-xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <Bot className="h-4 w-4" />
+            <span>API &amp; MCP Geral (Todos os Projetos)</span>
+          </div>
+          <div className="flex items-center gap-4">
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <span>API REST</span>
+              <Switch checked={globalApiEnabled} onCheckedChange={setGlobalApiEnabled} />
+            </label>
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <span>Servidor MCP</span>
+              <Switch checked={globalMcpEnabled} onCheckedChange={setGlobalMcpEnabled} />
+            </label>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="space-y-1.5">
+            <Label className="text-xs">Provedor de IA Padrão</Label>
+            <Select value={aiProvider} onValueChange={setAiProvider}>
+              <SelectTrigger className="h-9 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="surface-3">
+                <SelectItem value="none">Nenhum (Motor local)</SelectItem>
+                <SelectItem value="openai">OpenAI (GPT)</SelectItem>
+                <SelectItem value="anthropic">Anthropic (Claude)</SelectItem>
+                <SelectItem value="gemini">Google Gemini</SelectItem>
+                <SelectItem value="custom">Gateway Personalizado</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs">
+              Chave API Global {globalSettings.data?.has_ai_key ? `(${globalSettings.data.ai_api_key_masked})` : ''}
+            </Label>
+            <Input
+              type="password"
+              value={aiApiKey}
+              onChange={(e) => setAiApiKey(e.target.value)}
+              placeholder={globalSettings.data?.has_ai_key ? 'Manter chave atual' : 'sk-... / sk-ant-...'}
+              className="h-9 text-xs font-mono"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs">Modelo Padrão</Label>
+            <Input
+              value={aiModel}
+              onChange={(e) => setAiModel(e.target.value)}
+              placeholder="gpt-4o-mini / claude-3-5-sonnet..."
+              className="h-9 text-xs font-mono"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs">Gateway URL (Opcional)</Label>
+            <Input
+              value={aiBaseUrl}
+              onChange={(e) => setAiBaseUrl(e.target.value)}
+              placeholder="https://seu-gateway.com/v1"
+              className="h-9 text-xs font-mono"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+          <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+            <span>MCP Endpoint: {globalSettings.data?.mcp_endpoint || 'http://127.0.0.1:3000/mcp'}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-[11px] gap-1"
+              onClick={() => {
+                navigator.clipboard?.writeText(
+                  JSON.stringify(
+                    { mcpServers: { hunter: { url: 'http://127.0.0.1:3000/mcp' } } },
+                    null,
+                    2,
+                  ),
+                );
+                setCopiedMcp(true);
+                setTimeout(() => setCopiedMcp(false), 1800);
+                toast.success('Configuração MCP global copiada.');
+              }}
+            >
+              {copiedMcp ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+              {copiedMcp ? 'Copiado' : 'Copiar MCP JSON'}
+            </Button>
+          </div>
+          <Button type="submit" size="sm" disabled={savingGlobal} className="h-8 gap-1.5 text-xs">
+            <Save className="h-3.5 w-3.5" />
+            {savingGlobal ? 'Salvando...' : 'Salvar Config Global'}
+          </Button>
+        </div>
+      </form>
 
       {/* Gerenciamento de Tokens */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">

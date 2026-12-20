@@ -97,7 +97,19 @@ function getAllLeads(filters = {}) {
   }
   if (filters.min_rating !== undefined && filters.min_rating !== '') {
     const minRating = Number(filters.min_rating);
-    if (!isNaN(minRating)) leads = leads.filter(l => Number(l.rating || 0) >= minRating);
+    if (!isNaN(minRating)) leads = leads.filter(l => l.rating !== null && l.rating !== undefined && Number(l.rating) >= minRating);
+  }
+  if (filters.max_rating !== undefined && filters.max_rating !== '') {
+    const maxRating = Number(filters.max_rating);
+    if (!isNaN(maxRating)) leads = leads.filter(l => l.rating === null || l.rating === undefined || Number(l.rating) <= maxRating);
+  }
+  if (filters.min_reviews !== undefined && filters.min_reviews !== '') {
+    const minRev = Number(filters.min_reviews);
+    if (!isNaN(minRev)) leads = leads.filter(l => Number(l.reviews || 0) >= minRev);
+  }
+  if (filters.max_reviews !== undefined && filters.max_reviews !== '') {
+    const maxRev = Number(filters.max_reviews);
+    if (!isNaN(maxRev)) leads = leads.filter(l => Number(l.reviews || 0) <= maxRev);
   }
 
   // Tech / System presence filter
@@ -131,6 +143,30 @@ function getAllLeads(filters = {}) {
   const wantWhatsapp = parseBoolFilter(filters.has_whatsapp);
   if (wantWhatsapp !== null) {
     leads = leads.filter(l => Boolean(l.whatsapp) === wantWhatsapp);
+  }
+  const wantPhone = parseBoolFilter(filters.has_phone);
+  if (wantPhone !== null) {
+    leads = leads.filter(l => Boolean(l.phone || l.whatsapp) === wantPhone);
+  }
+  const wantSocial = parseBoolFilter(filters.has_social);
+  if (wantSocial !== null) {
+    leads = leads.filter(l => {
+      const hasSoc = Boolean(
+        l.instagram_url || l.facebook_url || l.linkedin_url || l.tiktok_url || l.youtube_url ||
+        (l.social_links && Object.values(l.social_links).some(Boolean))
+      );
+      return hasSoc === wantSocial;
+    });
+  }
+  if (filters.social_platform) {
+    const sp = String(filters.social_platform).toLowerCase();
+    leads = leads.filter(l => {
+      const urls = [
+        l.instagram_url, l.facebook_url, l.linkedin_url, l.tiktok_url, l.youtube_url,
+        ...(l.social_links ? Object.values(l.social_links) : [])
+      ].filter(Boolean).map(u => String(u).toLowerCase());
+      return urls.some(u => u.includes(sp));
+    });
   }
 
   const wantEmail = parseBoolFilter(filters.has_email);

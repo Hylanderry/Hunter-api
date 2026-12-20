@@ -17,6 +17,9 @@ const scraperRouter = require('./routes/scraper');
 const exportRouter = require('./routes/export');
 const gmailRouter = require('./routes/gmail');
 const campaignsRouter = require('./routes/campaigns');
+const cronsRouter = require('./routes/crons');
+const settingsRouter = require('./routes/settings');
+const cronScheduler = require('./services/cron-scheduler');
 const gmailOAuth = require('./services/gmail-oauth');
 
 const storage = require('./services/storage');
@@ -228,6 +231,12 @@ app.use('/api', gmailRouter);
 // Campaigns / Workspaces
 app.use('/api', campaignsRouter);
 
+// Automated Crons & Long-Term Lead Memory
+app.use('/api', cronsRouter);
+
+// Global API & MCP Settings (All Projects)
+app.use('/api', settingsRouter);
+
 // === TOKEN MANAGEMENT ===
 app.get('/api/tokens', requirePermission('config'), (req, res) => {
   const tokens = loadTokens();
@@ -402,6 +411,7 @@ app.use((req, res) => {
 if (require.main === module) {
   app.listen(PORT, HOST, () => {
     loadTokens();
+    cronScheduler.start();
 
     console.log(`\n🚀 Lead Prospector API v2.0.0 (Segmented Scraper Engine)`);
     console.log(`📡 http://${HOST}:${PORT}`);

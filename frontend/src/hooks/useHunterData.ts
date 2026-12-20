@@ -127,6 +127,21 @@ export function useTokens() {
   });
 }
 
+export function useCrons(campaignId?: string | null) {
+  return useQuery({
+    queryKey: ['hunter', 'crons', campaignId || 'all'],
+    queryFn: () => hunterApi.getCrons(campaignId),
+    refetchInterval: 15000,
+  });
+}
+
+export function useGlobalSettings() {
+  return useQuery({
+    queryKey: ['hunter', 'settings', 'global'],
+    queryFn: () => hunterApi.getGlobalSettings(),
+  });
+}
+
 export function useCreateJobMutation() {
   const qc = useQueryClient();
   return useMutation({

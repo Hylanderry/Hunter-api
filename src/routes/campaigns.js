@@ -9,6 +9,7 @@ const { v4: uuidv4 } = require('uuid');
 const router = express.Router();
 const { requirePermission } = require('../middleware/auth');
 const storage = require('../services/storage');
+const { listJobs } = require('../services/scraper-queue');
 
 const CAMPAIGNS_FILE = path.join(__dirname, '../../data/campaigns.json');
 
@@ -35,9 +36,31 @@ function saveCampaigns(list) {
 
 router.get('/campaigns', requirePermission('read'), (req, res) => {
   const leads = storage.getAllLeads({});
+  const allJobs = listJobs(200);
   const campaigns = loadCampaigns().map((c) => {
     const count = leads.filter((l) => l.campaign_id === c.id).length;
-    return { ...c, leads_count: count };
+    const campJobs = allJobs.filter((j) => j.campaign_id === c.id);
+    const lastJob = campJobs[0] || null;
+    let status_health = 'green';
+    let pending_reason = null;
+
+    if (c.paused) {
+      status_health = 'red';
+      pending_reason = 'Campanha pausada';
+    } else if (lastJob?.exhaustion_state === 'segmentation_too_strict') {
+      status_health = 'yellow';
+      pending_reason = 'Segmentação restrita: revise os filtros';
+    } else if (count === 0 && campJobs.length === 0) {
+      status_health = 'yellow';
+      pending_reason = 'Aguardando primeira coleta';
+    }
+
+    return {
+      ...c,
+      leads_count: count,
+      status_health,
+      pending_reason,
+    };
   });
   res.json({ campaigns });
 });

@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
+  ArrowLeftRight,
   BarChart3,
   BookOpen,
   Bot,
@@ -213,26 +214,38 @@ export function StudioShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        {/* Abinha de Campanha ativa abaixo do Hunter (igual seleção de canal) */}
+        {/* Abinha de Campanha ativa abaixo do Hunter (bolinha de status + setinha para trocar) */}
         {!collapsed && (
           <div className="shrink-0 border-b border-border px-2.5 py-2">
             <button
               type="button"
               onClick={() => navigate('/inicio')}
               className="w-full flex items-center justify-between gap-2 rounded-md border border-border bg-secondary/50 px-2.5 py-1.5 text-left hover:border-foreground/25 transition-colors cursor-pointer"
-              title="Trocar ou criar campanha"
+              title={activeCampaign?.pending_reason || 'Trocar ou gerenciar campanha'}
             >
-              <div className="min-w-0">
-                <div className="text-[9px] font-mono uppercase tracking-wider text-muted-foreground">
-                  Campanha ativa
-                </div>
-                <div className="text-xs font-medium text-foreground truncate">
-                  {activeCampaign ? activeCampaign.name : 'Selecionar campanha'}
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={cn(
+                    'h-2 w-2 shrink-0 rounded-full',
+                    activeCampaign?.status_health === 'red'
+                      ? 'bg-red-500'
+                      : activeCampaign?.status_health === 'yellow'
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-500',
+                  )}
+                />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-foreground truncate">
+                    {activeCampaign ? activeCampaign.name : 'Selecionar campanha'}
+                  </div>
+                  {activeCampaign?.pending_reason && (
+                    <div className="text-[10px] text-muted-foreground truncate">
+                      {activeCampaign.pending_reason}
+                    </div>
+                  )}
                 </div>
               </div>
-              <span className="shrink-0 rounded border border-border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                Trocar
-              </span>
+              <ArrowLeftRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </button>
           </div>
         )}
@@ -331,17 +344,6 @@ export function StudioShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
-            {activeCampaign && (
-              <button
-                type="button"
-                onClick={() => navigate('/inicio')}
-                title="Campanha ativa (clique para trocar)"
-                className="hidden sm:inline-flex h-8 max-w-[200px] items-center gap-1.5 rounded-md border border-border bg-secondary/60 px-2.5 text-xs text-foreground hover:border-foreground/25 transition-colors cursor-pointer"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-foreground shrink-0" />
-                <span className="truncate font-medium">{activeCampaign.name}</span>
-              </button>
-            )}
             {activeJobsCount > 0 && (
               <button
                 type="button"

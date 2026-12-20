@@ -417,6 +417,28 @@ async function executeJob(job) {
       job.progress_pct = 100;
     }
 
+    // Distinguish genuine city exhaustion vs overly strict segmentation filters
+    const discovered = job.stats.discovered || 0;
+    const filteredOut = job.stats.filtered_out_by_segment || 0;
+    const created = job.stats.created || 0;
+    const dupes = job.stats.duplicates_filtered || 0;
+
+    if (job.status === 'completed') {
+      if (filteredOut > 0 && (created === 0 || filteredOut / Math.max(1, job.stats.analyzed) >= 0.7)) {
+        job.exhaustion_state = 'segmentation_too_strict';
+        job.relaxation_suggestions = Object.entries(job.stats.filter_rejection_breakdown || {})
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([reason, count]) => ({ reason, count }));
+      } else if (discovered === 0 || (created === 0 && filteredOut === 0 && dupes >= 0)) {
+        job.exhaustion_state = 'city_exhausted';
+        job.relaxation_suggestions = [];
+      } else {
+        job.exhaustion_state = 'ok';
+        job.relaxation_suggestions = [];
+      }
+    }
+
     job.finished_at = new Date().toISOString();
     storage.logActivity('scraper_queue', `job_${job.status}`, {
       job_id: job.id,
@@ -479,7 +501,8 @@ function createScrapeJob(rawConfig = {}) {
       channels: rawConfig.channels || ['web'],
       customDorks: rawConfig.customDorks || [],
       urls: rawConfig.urls || [],
-      maxResults: Math.min(200, Math.max(1, Number(rawConfig.maxResults) || 25)),
+      maxResults: Number(rawConfig.maxResults) === 0 ? 1000 : Math.min(1000, Math.max(1, Number(rawConfig.maxResults) || 50)),
+      unlimited: Number(rawConfig.maxResults) === 0 || Boolean(rawConfig.unlimited),
       concurrency: Math.min(8, Math.max(1, Number(rawConfig.concurrency) || 3)),
       maxPagesPerSite: Math.min(8, Math.max(1, Number(rawConfig.maxPagesPerSite) || 4)),
       enrichWebsites: rawConfig.enrichWebsites !== false,
@@ -537,6 +560,8 @@ function listJobs(limit = 25, campaignId = null) {
       mode: j.config.mode,
       query: j.config.query || j.config.niche || (j.config.urls?.length ? `${j.config.urls.length} URLs` : 'batch'),
       location: j.config.location || null,
+      exhaustion_state: j.exhaustion_state || 'ok',
+      relaxation_suggestions: j.relaxation_suggestions || [],
       stats: j.stats,
       created_at: j.created_at,
       finished_at: j.finished_at

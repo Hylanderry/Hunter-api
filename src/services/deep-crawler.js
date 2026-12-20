@@ -318,6 +318,12 @@ function extractPageSignals(html, pageUrl, rootDomain) {
       signals.socials.ifood_url = signals.socials.ifood_url || resolved.split('?')[0];
     } else if (resLower.includes('yelp.com/biz/')) {
       signals.socials.yelp_url = signals.socials.yelp_url || resolved.split('?')[0];
+    } else if (resLower.includes('threads.net/@') && hasProfilePath(resolved)) {
+      signals.socials.threads_url = signals.socials.threads_url || resolved.split('?')[0];
+    } else if (resLower.includes('pinterest.com/') && !resLower.includes('/pin/') && hasProfilePath(resolved)) {
+      signals.socials.pinterest_url = signals.socials.pinterest_url || resolved.split('?')[0];
+    } else if ((resLower.includes('linktr.ee/') || resLower.includes('bio.link/')) && hasProfilePath(resolved)) {
+      signals.socials.link_bio_url = signals.socials.link_bio_url || resolved.split('?')[0];
     } else if (rootDomain) {
       // Check if internal priority page
       try {
@@ -765,6 +771,7 @@ async function inspectWebsite(rawUrl, options = {}) {
       all_cnpjs: uniqueCnpjs
     },
     social_links: mergedSocials,
+    social_platforms: Object.keys(mergedSocials).filter((k) => Boolean(mergedSocials[k])),
 
     // Tech, Systems, Subdomains & Health
     tech_stack: [...mergedTechSet],

@@ -171,6 +171,8 @@ export interface ScrapeJob {
   id: string;
   campaign_id?: string | null;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  exhaustion_state?: 'ok' | 'city_exhausted' | 'segmentation_too_strict';
+  relaxation_suggestions?: Array<{ reason: string; count: number }>;
   config?: {
     campaignId?: string | null;
     query?: string;
@@ -246,7 +248,43 @@ export interface Campaign {
     gmail_account?: string;
   };
   current_step: number;
+  paused?: boolean;
+  status_health?: 'green' | 'yellow' | 'red';
+  pending_reason?: string | null;
   created_at: string;
+}
+
+export interface CronTask {
+  id: string;
+  campaign_id?: string | null;
+  name: string;
+  type: 'collect' | 'enrich_ai';
+  interval_minutes: number;
+  active: boolean;
+  config?: {
+    query?: string;
+    location?: string;
+    niche?: string | null;
+    maxResults?: number;
+    filters?: Record<string, unknown>;
+  };
+  last_run_at?: string | null;
+  last_status?: string;
+  last_summary?: string | null;
+  created_at: string;
+}
+
+export interface GlobalApiSettings {
+  ai_provider: 'none' | 'openai' | 'anthropic' | 'gemini' | 'custom';
+  ai_api_key_masked?: string;
+  has_ai_key?: boolean;
+  ai_base_url: string;
+  ai_model: string;
+  api_enabled: boolean;
+  mcp_enabled: boolean;
+  mcp_endpoint: string;
+  default_cnpj_provider: string;
+  updated_at?: string | null;
 }
 
 export interface GmailConfig {
