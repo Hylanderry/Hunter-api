@@ -102,7 +102,7 @@ Acesse **`http://127.0.0.1:3000`** (em localhost a autenticação é feita autom
 
 Se o **Hunter** ajuda sua operação e você deseja apoiar a evolução contínua do projeto:
 
-- **Pix (Link / Chave):** `[INSIRA_SEU_LINK_OU_CHAVE_PIX_AQUI]`
+- **Pix (Donate):** [botapix.com/s/hylander](https://botapix.com/s/hylander)
 
 ---
 
