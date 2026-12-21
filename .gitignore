@@ -48,7 +48,15 @@ coverage/
 # Build
 dist/
 build/
-!/.claude/settings.json
+
+# Internal AI / Agent rules & local skills (never publish to GitHub)
+.agents/
+.claude/
+regras-sistema/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+frontend/FRONTEND-RULES.md
 
 # Backups
 backups/

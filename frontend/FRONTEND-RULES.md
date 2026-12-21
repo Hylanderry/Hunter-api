@@ -1,7 +1,0 @@
-# Regras Permanentes do H-Unit - Apha Studio (`v1.0`)
-
-1. **Zero dados falsos / zero exemplos:** toda lista de canais, vídeos, métricas, ideias, produção, notas, engajamento, estilos e skills vem exclusivamente do backend local (`http://127.0.0.1:8000/api/*`) conectado ao SQLite (`painel/dados/painel.db`) e às pastas reais do workspace.
-2. **Inibir recursos sem fonte real:** qualquer opção sem backend ou credencial ativa (`Gateways & MCP`, `Cortes de YouTubers`, download de modelos locais de voz, `Caçar outliers` sem `YOUTUBE_API_KEY`, upload YouTube sem `client_secret.json`) deve permanecer desabilitada (`disabled` / `Em breve`), nunca simulada.
-3. **Arquitetura 2 camadas:** `/inicio` é o painel standalone de seleção ou criação de canal; todas as rotas internas (`/painel`, `/ideias`, `/moldes`, `/esteira`, `/upload`, `/engajamento`, `/conexoes`, `/estilos-skills`, `/gateways`) são 100% isoladas ao canal selecionado.
-4. **Anti-slop (OLED Monochrome + Cobalto):** fundo `#09090B`, superfícies `#101013` com hairline `border-white/[0.08]`, CTA `#FAFAFA`, azul cobalto `#3B82F6` reservado para indicador ativo, foco e linha de gráfico. Proibido verde neon (`#39FF6A`), proibido `Lenis`, proibido banner de anúncio no topo, proibido excesso de badges.
-5. **Segurança e integridade:** `containsSyntheticMedia: false` travado; `/midia-local` bloqueia `.env`, `client_secret`, `token` e `painel/dados` com `403`; nenhuma chave crua é enviada ao navegador.
