@@ -1,65 +1,65 @@
-# Hunter
+<div align="center">
 
-Plataforma self-hosted completa para **prospecção segmentada**, **enriquecimento técnico automatizado**, **validação de e-mail**, **gestão de campanhas isoladas**, **envio multi-contas Gmail OAuth2** e **servidor MCP**.
+# 🎯 Hunter
 
-> **Aviso de Propriedade (`All Rights Reserved`):** Este projeto é **software proprietário** e não é open source. Clonagem, redistribuição, uso comercial não autorizado e engenharia reversa são proibidos nos termos de [`LICENSE`](./LICENSE). Qualquer alteração requer aprovação do proprietário ([`.github/CODEOWNERS`](./.github/CODEOWNERS)).
+**A plataforma definitiva de prospecção segmentada, enriquecimento técnico e outreach.**
 
----
+Campanhas isoladas · Enriquecimento sem IA · IA Opcional (Groq/OpenAI/Claude) · Self-hosted · MCP Nativo
 
-## Arquitetura do Sistema
+[Reportar Bug](https://github.com/Hylanderry/Hunter-api/issues) · [Capturas de Tela](#-capturas-de-tela-do-sistema) · [API & MCP](#-api-rest--servidor-mcp) · [Contribuir (Pix)](https://botapix.com/s/hylander)
 
-```mermaid
-flowchart LR
-  UI["Painel Web (/inicio · /painel · /prospeccao · /leads · /jobs · /gmail)"] --> API["Hunter API (Express + Auth Localhost)"]
-  API --> Q["Scraper Queue & Crons (Anti-Duplicação)"]
-  Q --> SRC["Google Maps + SERP Dorks"]
-  SRC --> ENR["Deep Crawler (116+ Techs · Redes Sociais) + CNPJ Público (BrasilAPI/CNPJ.ws) + DNS/SMTP"]
-  ENR --> SEG["Gate de Segmentação (Estrelas · Avaliações · Tri-State)"]
-  SEG --> DB[("Base Local JSON + Memória Longa")]
-  DB --> OUT["Gmail OAuth2 Multi-Contas + IA Opcional (Groq/OpenAI/Claude/Gateway)"]
-  API --> MCP["Servidor MCP (POST /mcp)"]
-```
+</div>
 
 ---
 
-## Motor Nativo vs. IA Opcional
+## 💝 Apoie o Projeto
 
-O Hunter funciona **100% sem IA** para descoberta, enriquecimento e validação:
+Se o **Hunter** foi útil para você ou sua operação comercial, considere fazer uma doação para manter o desenvolvimento ativo:
 
-| Etapa | Motor Nativo (Sem IA · R$ 0) | IA Opcional (Groq / OpenAI / Claude / Gemini / Gateway) |
+🔗 **[botapix.com/s/hylander](https://botapix.com/s/hylander)**
+
+Toda contribuição ajuda a manter infraestrutura, testes e o desenvolvimento de novas funcionalidades.
+
+---
+
+## ✨ O que é o Hunter?
+
+O **Hunter** é uma plataforma self-hosted de inteligência comercial e prospecção B2B construída para operar com **campanhas completamente isoladas**. Diferente de scrapers genéricos que misturam listas e entregam contatos inválidos, o Hunter descobre empresas no Google Maps e SERP Dorks, executa Raio-X técnico multi-página, consulta dados cadastrais de CNPJ gratuitamente, valida entregabilidade de e-mail (MX/SPF/DMARC/SMTP), mantém memória de longa duração por lead e integra disparo cadenciado via Gmail OAuth2 multi-contas.
+
+### Por que operações escolhem o Hunter?
+
+| Recurso | Descrição |
+| :--- | :--- |
+| 🎯 **Campanhas isoladas** | Cada campanha opera como um workspace independente com fila, leads, crons e KPIs próprios |
+| 🔍 **Coleta sem limite artificial** | Buscas configuráveis até `1000` por lote ou modo **Sem limite (até esgotar)** com proteção anti-duplicação |
+| 🧠 **Enriquecimento 100% sem IA** | Deep Crawler detecta 116+ tecnologias/GTM/Pixels, redes sociais, WhatsApp e CNPJ público (BrasilAPI/CNPJ.ws) |
+| 🤖 **IA opcional (BYOK)** | Suporte nativo a **Groq**, OpenAI, Anthropic Claude, Google Gemini ou Gateway próprio para copy e triagem |
+| 🎛️ **Filtros tri-state completos** | Estrelas Mín/Máx, Avaliações Mín/Máx e filtros `Neutro / Sim / Não` para Telefone, WhatsApp, E-mail, Site, Redes e CNPJ |
+| ⏱️ **Crons & Memória Longa** | Coleta contínua anti-duplicação (detecta cidade esgotada) e enriquecimento automático com histórico por lead |
+| 📬 **Gmail OAuth2 multi-contas** | Rotação entre múltiplas contas Google com controle de cota diária segura e leitura de respostas |
+| ⚡ **API REST & Servidor MCP** | Endpoints REST completos + servidor MCP nativo (`POST /mcp`) para integração com agentes externos |
+
+---
+
+## 🧠 Motor Nativo vs. IA Opcional
+
+| Etapa | Motor Nativo (Sem IA · R$ 0) | IA Opcional (Groq / OpenAI / Claude / Gateway) |
 | :--- | :--- | :--- |
-| **Descoberta** | Google Maps (com detecção automática de Chrome/Edge) + SERP Dorks | — |
-| **Enriquecimento** | Deep Crawl multi-página, 116+ tecnologias/pixels, redes sociais, WhatsApp e CNPJ público gratuito (BrasilAPI + CNPJ.ws) | — |
+| **Descoberta** | Google Maps (detecção automática Chrome/Edge) + SERP Dorks | — |
+| **Enriquecimento** | Deep Crawl multi-página, 116+ techs/pixels, redes sociais e CNPJ gratuito | — |
 | **Validação de E-mail** | Sintaxe, MX, SPF, DMARC, catch-all e handshake SMTP | — |
-| **Qualificação & Abordagem** | Score `0–100`, tags de oportunidade e templates prontos | Traduz o Raio-X em diagnóstico comercial, gera e-mails 1-a-1 únicos e classifica respostas no Gmail |
+| **Qualificação & Copy** | Score `0–100`, tags de lacuna e templates prontos | Diagnóstico comercial personalizado, e-mail 1-a-1 único e triagem de respostas |
 
 ---
 
-## Módulos Principais
-
-- **Seleção de Campanhas (`/inicio`):** Workspaces isolados com wizard em 4 etapas (Identidade, Fontes & Regras, Motor & IA Opcional, Confirmação) e bolinha de status na barra lateral (`Verde`: ativa, `Amarela`: pendências, `Vermelha`: pausada).
-- **Dashboard (`/painel`):** KPIs em tempo real isolados por campanha, distribuição por nicho, saúde de entregabilidade, atividade ao vivo e controle de Pausar/Retomar.
-- **Prospecção & Segmentação (`/prospeccao`):**
-  - Coleta configurável até `1000` por lote ou **Sem limite (até esgotar a cidade/nicho)** com distinção automática entre **Cidade Esgotada** e **Segmentação Muito Restrita** (popup com sugestão de relaxamento).
-  - Filtros completos: **Estrelas Mín/Máx**, **Avaliações Mín/Máx**, **Tri-state (`Neutro` / `Sim` / `Não`)** para Telefone, WhatsApp, E-mail, Site, Redes Sociais e CNPJ, além de filtro por rede social (`Instagram`, `LinkedIn`, `Facebook`, `TikTok`, `YouTube`).
-  - **Raio-X de Site**, **Consulta CNPJ Gratuita** e **Validador de E-mail** (unitário e em lote).
-  - Exportação direta **CSV / Excel** respeitando a campanha e filtros ativos.
-- **Jobs, Fila & Crons (`/jobs`):** Orquestração em tempo real + Crons de **Coleta Contínua** (anti-duplicação) e **Enriquecimento + Memória de Longa Duração** (`data/lead_memory.json`).
-- **Base de Leads Separada (`/leads`):** 4 tabelas dedicadas (`Prontos p/ Envio`, `Fila Outreach & Enviados`, `Risco / Sem E-mail`, `Todos`), ações em lote e modal de detalhes completo.
-- **Gmail OAuth2 Multi-Contas (`/gmail`):** Conexão oficial via Google Cloud Console, rotação de contas, cota diária segura e leitura de respostas.
-- **Configurações Gerais (`/configuracoes`):** Gestão de API & MCP Global (`/mcp`), provedor de IA padrão (Groq, OpenAI, Claude, Gemini, Gateway) com botão **Testar IA**, gerenciamento de tokens e personalização de tema (Preto / Branco + ASCII).
-- **Documentação & Ajuda (`/documentacao` e `/ajuda`):** Referência interativa da API com exemplos cURL copiáveis e guia completo do Google Cloud OAuth2.
-
----
-
-## Capturas de Tela do Sistema
+## 📸 Capturas de Tela do Sistema
 
 ### Seleção de Campanhas & Wizard (Motor + IA Opcional)
 | Seleção de Campanhas (`/inicio`) | Wizard — Motor Hunter & MCP |
 | :---: | :---: |
 | ![Seleção de Campanhas](./docs/screenshots/01-inicio-selecao.png) | ![Wizard Motor e MCP](./docs/screenshots/02-wizard-motor-mcp.png) |
 
-| Wizard — IA Externa Opcional | Dashboard Isolado por Campanha (`/painel`) |
+| Wizard — IA Externa Opcional | Dashboard Isolado (`/painel`) |
 | :---: | :---: |
 | ![Wizard IA Opcional](./docs/screenshots/03-wizard-ia-opcional.png) | ![Dashboard Operacional](./docs/screenshots/04-dashboard.png) |
 
@@ -83,61 +83,156 @@ O Hunter funciona **100% sem IA** para descoberta, enriquecimento e validação:
 
 ---
 
-## Como Executar (Quick Start)
+## 🚀 Quick Start
 
 ### Windows — 1 Clique (`Hunter-Launcher.bat`)
-1. Execute **`Hunter-Launcher.bat`** na raiz do projeto.
-2. O script instala dependências (backend + frontend), executa `npm run build`, inicia o servidor local e abre o painel automaticamente.
+```powershell
+# Clone o repositório
+git clone https://github.com/Hylanderry/Hunter-api.git
+cd Hunter-api
+
+# Execute o launcher automático (instala dependências, faz build e abre o painel)
+.\Hunter-Launcher.bat
+```
 
 ### Manual (Node.js 20+)
 ```bash
-# Instalar dependências do backend
+# Instale as dependências do backend
 npm install
 
-# Compilar o frontend
-cd frontend
-npm install
-npm run build
-cd ..
+# Compile o frontend de produção
+cd frontend && npm install && npm run build && cd ..
 
-# Iniciar o servidor (porta padrão 3000; use PORT=3010 se a 3000 estiver ocupada)
+# Inicie o servidor local (use PORT=3010 se a porta 3000 estiver ocupada)
 node src/server.js
+
+# Verifique a saúde da API
+curl http://127.0.0.1:3000/health
 ```
 
-Acesse **`http://127.0.0.1:3000`** (em localhost a autenticação é feita automaticamente via `/api/local-session`, sem tela de login).
+### Requisitos Mínimos
+- **Node.js 20+** e npm 10+
+- **Chrome ou Microsoft Edge** instalados no sistema (detectados automaticamente pelo crawler)
+- **Mínimo:** 2GB RAM, 2 CPUs, 1GB disco livre
 
 ---
 
-## Principais Endpoints da API
+## 🏗️ Arquitetura
 
-| Método | Endpoint | Descrição |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Status do servidor, uptime e total de leads |
-| `GET` / `POST` | `/api/campaigns` | Listar e criar campanhas isoladas |
-| `POST` | `/api/scrape/jobs` | Enfileirar busca segmentada com filtros completos |
-| `POST` | `/api/scrape/dorks/preview` | Gerar preview de SERP Dorks |
-| `POST` | `/api/scrape/inspect` | Raio-X técnico de site (stack, GTM, pixels, redes, CNPJ) |
-| `GET` | `/api/scrape/cnpj/:cnpj` | Consulta cadastral gratuita via BrasilAPI / CNPJ.ws |
-| `POST` | `/api/validate-email` | Validação unitária (MX, SPF, DMARC, SMTP) |
-| `POST` | `/api/validate-emails` | Validação em lote |
-| `GET` | `/api/leads` | Listagem com filtros avançados e `campaign_id` |
-| `GET` | `/api/export/:format` | Exportação filtrada (`csv`, `xlsx`, `json`, `sql`) |
-| `GET` / `POST` | `/api/crons` | Crons de coleta contínua e enriquecimento + memória longa |
-| `GET` / `POST` | `/api/settings/global` | Configurações globais de IA e MCP |
-| `POST` | `/api/settings/test-ai` | Teste ao vivo da conexão com IA (Groq/OpenAI/Claude/Gemini) |
-| `POST` | `/mcp` | Servidor MCP nativo para agentes externos |
+```text
+Hunter-api/
+├── src/
+│   ├── server.js                      # Servidor Express + MCP + SPA Static Serving
+│   ├── middleware/
+│   │   ├── auth.js                    # Autenticação Bearer + sessão automática localhost
+│   │   └── cache.js                   # Cache em memória TTL com invalidação automática
+│   ├── routes/
+│   │   ├── campaigns.js               # Workspaces isolados + status health (verde/amarelo/vermelho)
+│   │   ├── scraper.js                 # Jobs, Dorks Preview, Raio-X e Consulta CNPJ
+│   │   ├── leads.js                   # CRUD + filtros completos (estrelas, reviews, tri-state, redes)
+│   │   ├── crons.js                   # Crons automatizados + memória de longa duração
+│   │   ├── gmail.js                   # OAuth2 multi-contas, fila de disparo e inbox
+│   │   ├── export.js                  # Exportação filtrada (CSV, XLSX, JSON, SQL)
+│   │   ├── settings.js                # API & MCP Global + teste ao vivo de IA
+│   │   ├── email-validator.js         # Validação unitária e em lote (MX/SPF/DMARC/SMTP)
+│   │   └── reports.js                 # KPIs do pipeline isolados por campanha e auditoria
+│   └── services/
+│       ├── scraper-queue.js           # Fila concorrente + detecção cidade esgotada vs filtro restrito
+│       ├── deep-crawler.js            # Crawler híbrido HTTP + Stealth Browser (auto Chrome/Edge)
+│       ├── tech-detector.js           # 116+ assinaturas de tecnologias, GTM e pixels
+│       ├── lead-scorer.js             # Scoring 0–100 + gate de segmentação tri-state
+│       ├── cron-scheduler.js          # Scheduler de coleta contínua e enriquecimento + IA
+│       ├── ai-client.js               # Cliente unificado Groq / OpenAI / Claude / Gemini / Gateway
+│       ├── gmail-oauth.js             # Fluxo OAuth2 oficial e REST Gmail v1
+│       ├── email-validator.js         # Motor local de validação DNS + SMTP
+│       ├── export-engine.js           # Gerador CSV, XLSX, JSON e SQL
+│       ├── storage.js                 # Persistência local com dedup multi-chave canônica
+│       └── sources/
+│           ├── google-maps.js         # Descoberta Google Maps com expansão por zonas
+│           ├── serp-dorks.js          # Motor de Google Dorks segmentados
+│           └── cnpj-enricher.js       # Consulta gratuita BrasilAPI + fallback CNPJ.ws
+├── frontend/                          # Painel React 18 + Vite + Tailwind + Radix + Framer Motion
+│   └── src/
+│       ├── pages/                     # /inicio, /painel, /prospeccao, /jobs, /leads, /gmail, /configuracoes...
+│       ├── components/                # StudioShell, ThemeStudioModal (Preto/Branco + ASCII), UI
+│       ├── hooks/                     # TanStack React Query hooks isolados por campanha
+│       └── lib/                       # hunterApi, routePrefetch, themeEngine
+├── docs/screenshots/                  # Capturas de tela do sistema
+├── scripts/hunter-launcher.ps1        # Instalador e gerenciador localhost
+├── .github/CODEOWNERS                 # Controle de revisão obrigatório
+├── docker-compose.yml                 # Deploy containerizado opcional
+├── LICENSE                            # Licença proprietária
+└── README.md
+```
 
 ---
 
-## Apoie o Projeto (Donate via Pix)
+## 🔌 API REST & Servidor MCP
 
-Se o **Hunter** ajuda sua operação e você deseja apoiar a evolução contínua do projeto:
+### Autenticação
+Em `127.0.0.1` / `localhost`, o painel obtém automaticamente a sessão via `GET /api/local-session`. Para chamadas externas, envie o Bearer Token no header `Authorization`:
 
-- **Pix (Donate):** [botapix.com/s/hylander](https://botapix.com/s/hylander)
+```http
+Authorization: Bearer <seu_token_api>
+```
+
+### Endpoints Principais
+
+| Operação | Método | Endpoint | Descrição |
+| :--- | :--- | :--- | :--- |
+| Health | `GET` | `/health` | Status do servidor, uptime e total de leads |
+| Campanhas | `GET` / `POST` / `PATCH` | `/api/campaigns` | Gerenciar workspaces isolados e pausar/retomar |
+| Iniciar Busca | `POST` | `/api/scrape/jobs` | Enfileirar busca segmentada com filtros completos |
+| Preview Dorks | `POST` | `/api/scrape/dorks/preview` | Visualizar queries de busca antes de rodar |
+| Raio-X Site | `POST` | `/api/scrape/inspect` | Auditar stack, GTM, pixels, redes sociais e contatos |
+| Consulta CNPJ | `GET` | `/api/scrape/cnpj/:cnpj` | Dados oficiais e QSA gratuitos (BrasilAPI / CNPJ.ws) |
+| Validar E-mail | `POST` | `/api/validate-email` | Validação unitária (`POST /api/validate-emails` para lote) |
+| Base de Leads | `GET` / `PATCH` / `DELETE` | `/api/leads` | Listagem filtrada por campanha, estrelas, tri-state e redes |
+| Exportação | `GET` | `/api/export/:format` | Download filtrado (`csv`, `xlsx`, `json`, `sql`) |
+| Crons & Memória | `GET` / `POST` | `/api/crons` · `/api/memory/:id` | Coleta contínua, enriquecimento IA e memória longa |
+| Gmail OAuth2 | `GET` / `POST` | `/api/gmail/*` | Config OAuth2, contas conectadas, disparo e inbox |
+| Config Global | `GET` / `POST` | `/api/settings/global` | Provedor IA padrão, MCP global e `/api/settings/test-ai` |
+| Servidor MCP | `POST` | `/mcp` | Execução de ferramentas por agentes externos (`tools_list`, `leads_search`, `scrape_inspect`, etc.) |
 
 ---
 
-## Licença & Autor
+## ⚙️ Configuração
 
-Desenvolvido e mantido exclusivamente por **Hylanderry**.  
-Todos os direitos reservados. Consulte [`LICENSE`](./LICENSE) para os termos completos.
+| Seção | Variáveis / Onde Configurar | Obrigatório |
+| :--- | :--- | :---: |
+| **Servidor** | `PORT` (padrão `3000`), `HOST` (`127.0.0.1`) em `.env` | Não |
+| **Navegador Crawler** | `PUPPETEER_EXECUTABLE_PATH` (opcional — Chrome/Edge detectado automaticamente) | Não |
+| **IA Global (BYOK)** | Configurado em `/configuracoes` (`Groq`, `OpenAI`, `Claude`, `Gemini`, `Gateway`) | Não |
+| **Gmail OAuth2** | `Client ID` + `Client Secret` em `/gmail` (callback `/api/gmail/oauth/callback`) | Apenas p/ envios |
+| **CNPJ Público** | BrasilAPI + CNPJ.ws integrados nativamente sem chave | Automático |
+| **API & MCP** | Toggles globais em `/configuracoes` (`data/global_settings.json`) | Automático |
+
+---
+
+## 📦 Deploy Self-Hosted / Docker
+
+```bash
+# Subir via Docker Compose na sua máquina ou VPS
+docker compose up -d --build
+
+# Verificar logs
+docker compose logs -f
+```
+
+---
+
+## 📄 Licença
+
+Copyright © 2026 **Hunter** (Hylanderry). Todos os direitos reservados.
+
+Este software é proprietário e confidencial. Nenhuma licença é concedida para uso, cópia, modificação, fusão, publicação, distribuição, sublicenciamento ou venda de cópias do Software, exceto conforme expressamente autorizado por escrito pelo detentor dos direitos autorais.
+
+Consulte o arquivo [LICENSE](./LICENSE) para os termos completos.
+
+---
+
+## ⚠️ Aviso Legal
+
+Este projeto contém mecanismos de controle de propriedade e revisão obrigatória ([`.github/CODEOWNERS`](./.github/CODEOWNERS)). Tentativas de engenharia reversa, descompilação, clonagem ou redistribuição não autorizada violam os termos da licença e podem resultar em ação legal.
+
+O código-fonte é disponibilizado exclusivamente para auditoria e operação autorizada. O uso comercial por terceiros requer autorização expressa do detentor dos direitos autorais.
