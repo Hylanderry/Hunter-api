@@ -52,6 +52,37 @@ O Hunter funciona **100% sem IA** para descoberta, enriquecimento e validação:
 
 ---
 
+## Capturas de Tela do Sistema
+
+### Seleção de Campanhas & Wizard (Motor + IA Opcional)
+| Seleção de Campanhas (`/inicio`) | Wizard — Motor Hunter & MCP |
+| :---: | :---: |
+| ![Seleção de Campanhas](./docs/screenshots/01-inicio-selecao.png) | ![Wizard Motor e MCP](./docs/screenshots/02-wizard-motor-mcp.png) |
+
+| Wizard — IA Externa Opcional | Dashboard Isolado por Campanha (`/painel`) |
+| :---: | :---: |
+| ![Wizard IA Opcional](./docs/screenshots/03-wizard-ia-opcional.png) | ![Dashboard Operacional](./docs/screenshots/04-dashboard.png) |
+
+### Prospecção, Filtros, Raio-X & Crons
+| Busca & Filtros Completos (`/prospeccao`) | Raio-X de Site & CNPJ Gratuito |
+| :---: | :---: |
+| ![Prospecção e Filtros](./docs/screenshots/05-prospeccao-filtros.png) | ![Raio-X e CNPJ](./docs/screenshots/06-prospeccao-raiox-cnpj.png) |
+
+| Jobs, Fila & Crons Automatizados (`/jobs`) | Base de Leads Separada (`/leads`) |
+| :---: | :---: |
+| ![Jobs e Crons](./docs/screenshots/07-jobs-crons.png) | ![Tabelas Separadas de Leads](./docs/screenshots/08-leads-tabelas.png) |
+
+### Detalhes do Lead, Gmail Multi-Contas, Docs & Configurações Globais
+| Modal de Detalhes & Stack Detectada | Gmail OAuth2 Multi-Contas (`/gmail`) |
+| :---: | :---: |
+| ![Detalhes do Lead](./docs/screenshots/09-leads-detalhe.png) | ![Gmail OAuth2](./docs/screenshots/10-gmail-oauth.png) |
+
+| Documentação Interativa (`/documentacao`) | Configurações Gerais — API & MCP (`/configuracoes`) |
+| :---: | :---: |
+| ![Documentação da API](./docs/screenshots/11-documentacao-api.png) | ![Configurações API e MCP](./docs/screenshots/12-configuracoes-mcp.png) |
+
+---
+
 ## Como Executar (Quick Start)
 
 ### Windows — 1 Clique (`Hunter-Launcher.bat`)
