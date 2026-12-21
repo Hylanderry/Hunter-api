@@ -63,7 +63,7 @@ interface CampaignDraft {
   enrichWebsites: boolean;
   validateEmails: boolean;
   useOptionalApis: boolean;
-  aiProvider: 'none' | 'openai' | 'anthropic' | 'gemini' | 'custom';
+  aiProvider: 'none' | 'groq' | 'openai' | 'anthropic' | 'gemini' | 'custom';
   aiApiKey: string;
   aiBaseUrl: string;
   aiModel: string;
@@ -109,7 +109,7 @@ export default function InicioPage() {
   const [validateEmails, setValidateEmails] = useState(saved.validateEmails ?? true);
 
   const [useOptionalApis, setUseOptionalApis] = useState(saved.useOptionalApis ?? false);
-  const [aiProvider, setAiProvider] = useState<'none' | 'openai' | 'anthropic' | 'gemini' | 'custom'>(
+  const [aiProvider, setAiProvider] = useState<'none' | 'groq' | 'openai' | 'anthropic' | 'gemini' | 'custom'>(
     saved.aiProvider || 'none',
   );
   const [aiApiKey, setAiApiKey] = useState(saved.aiApiKey || '');
@@ -744,7 +744,7 @@ export default function InicioPage() {
                             <Select
                               value={aiProvider}
                               onValueChange={(v) =>
-                                setAiProvider(v as 'none' | 'openai' | 'anthropic' | 'gemini' | 'custom')
+                                setAiProvider(v as 'none' | 'groq' | 'openai' | 'anthropic' | 'gemini' | 'custom')
                               }
                             >
                               <SelectTrigger className="h-9 text-xs">
@@ -752,6 +752,7 @@ export default function InicioPage() {
                               </SelectTrigger>
                               <SelectContent className="surface-3">
                                 <SelectItem value="none">Nenhum (Motor local)</SelectItem>
+                                <SelectItem value="groq">Groq (Llama 3.3 / Mixtral)</SelectItem>
                                 <SelectItem value="openai">OpenAI (GPT)</SelectItem>
                                 <SelectItem value="anthropic">Anthropic (Claude)</SelectItem>
                                 <SelectItem value="gemini">Google Gemini</SelectItem>

@@ -35,7 +35,7 @@ export default function JobsFilaPage() {
   const runningCount = jobs.filter((j) => j.status === 'running').length;
   const queuedCount = jobs.filter((j) => j.status === 'queued').length;
   const completedCount = jobs.filter((j) => j.status === 'completed').length;
-  const totalCreated = jobs.reduce((acc, j) => acc + Number(j.progress?.created ?? 0), 0);
+  const totalCreated = jobs.reduce((acc, j) => acc + Number(j.stats?.created ?? j.progress?.created ?? 0), 0);
 
   const handleCancel = async (id: string) => {
     try {
@@ -315,8 +315,16 @@ export default function JobsFilaPage() {
         <div className="space-y-3">
           {jobs.map((job) => {
             const p = job.progress || {};
-            const pct = Math.min(100, Math.max(0, Number(p.percent ?? (job.status === 'completed' ? 100 : 0))));
+            const st = job.stats || {};
+            const pct = Math.min(100, Math.max(0, Number(job.progress_pct ?? p.percent ?? (job.status === 'completed' ? 100 : 0))));
             const isActive = job.status === 'running' || job.status === 'queued';
+            const jobQuery = job.query || job.config?.query || 'Busca segmentada';
+            const jobLocation = job.location || job.config?.location;
+            const discovered = st.discovered ?? p.discovered ?? 0;
+            const processed = st.analyzed ?? p.processed ?? 0;
+            const created = st.created ?? p.created ?? 0;
+            const duplicates = st.duplicates_filtered ?? p.duplicates ?? 0;
+            const filtered = st.filtered_out_by_segment ?? p.filtered_out ?? 0;
 
             return (
               <div key={job.id} className="surface-1 rounded-xl p-4 space-y-3">
@@ -324,10 +332,10 @@ export default function JobsFilaPage() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-semibold text-foreground">
-                        {job.config?.query || 'Busca segmentada'}
+                        {jobQuery}
                       </span>
-                      {job.config?.location && (
-                        <span className="text-xs text-muted-foreground">· {job.config.location}</span>
+                      {jobLocation && (
+                        <span className="text-xs text-muted-foreground">· {jobLocation}</span>
                       )}
                       {job.exhaustion_state === 'city_exhausted' && (
                         <Badge variant="outline" className="font-mono text-[10px]">
@@ -383,11 +391,11 @@ export default function JobsFilaPage() {
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-[11px] font-mono tabular-nums sm:grid-cols-5">
-                  <div className="surface-inset px-2.5 py-1.5 rounded">Descobertos: {p.discovered ?? 0}</div>
-                  <div className="surface-inset px-2.5 py-1.5 rounded">Processados: {p.processed ?? 0}</div>
-                  <div className="surface-inset px-2.5 py-1.5 rounded">Criados: {p.created ?? 0}</div>
-                  <div className="surface-inset px-2.5 py-1.5 rounded">Duplicados: {p.duplicates ?? 0}</div>
-                  <div className="surface-inset px-2.5 py-1.5 rounded">Filtrados: {p.filtered_out ?? 0}</div>
+                  <div className="surface-inset px-2.5 py-1.5 rounded">Descobertos: {discovered}</div>
+                  <div className="surface-inset px-2.5 py-1.5 rounded">Processados: {processed}</div>
+                  <div className="surface-inset px-2.5 py-1.5 rounded">Criados: {created}</div>
+                  <div className="surface-inset px-2.5 py-1.5 rounded">Duplicados: {duplicates}</div>
+                  <div className="surface-inset px-2.5 py-1.5 rounded">Filtrados: {filtered}</div>
                 </div>
               </div>
             );

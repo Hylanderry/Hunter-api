@@ -102,6 +102,48 @@ function extractRootDomain(rawUrl) {
 }
 
 // === SHARED STEALTH PUPPETEER INSTANCE ===
+const fs = require('fs');
+const path = require('path');
+
+function resolveBrowserExecutable() {
+  if (process.env.PUPPETEER_EXECUTABLE_PATH && fs.existsSync(process.env.PUPPETEER_EXECUTABLE_PATH)) {
+    return process.env.PUPPETEER_EXECUTABLE_PATH;
+  }
+  try {
+    const bundled = typeof puppeteer.executablePath === 'function' ? puppeteer.executablePath() : null;
+    if (bundled && fs.existsSync(bundled)) return bundled;
+  } catch (_) {}
+
+  const staticCandidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+
+  for (const p of staticCandidates) {
+    if (fs.existsSync(p)) return p;
+  }
+
+  // Windows EdgeCore versioned folder fallback
+  const edgeCoreBase = 'C:\\Program Files (x86)\\Microsoft\\EdgeCore';
+  try {
+    if (fs.existsSync(edgeCoreBase)) {
+      const dirs = fs.readdirSync(edgeCoreBase).sort().reverse();
+      for (const d of dirs) {
+        const exe = path.join(edgeCoreBase, d, 'msedge.exe');
+        if (fs.existsSync(exe)) return exe;
+      }
+    }
+  } catch (_) {}
+
+  return null;
+}
+
 async function getStealthBrowser(proxyUrl = null) {
   if (sharedBrowser && sharedBrowser.connected && activeProxyUrl === proxyUrl) {
     return sharedBrowser;
@@ -128,10 +170,11 @@ async function getStealthBrowser(proxyUrl = null) {
     args.push(`--proxy-server=${proxyUrl}`);
   }
 
+  const detectedExec = resolveBrowserExecutable();
   activeProxyUrl = proxyUrl;
   sharedBrowser = await puppeteer.launch({
     headless: 'new',
-    ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
+    ...(detectedExec ? { executablePath: detectedExec } : {}),
     args,
     timeout: 30000
   });

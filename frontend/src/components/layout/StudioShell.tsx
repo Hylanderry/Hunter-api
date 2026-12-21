@@ -112,6 +112,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
   const activeRoute = NAV_ITEMS.find(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
   ) || NAV_ITEMS[0];
+  const activeTitle = location.pathname.startsWith('/configuracoes') ? 'Configurações' : activeRoute.label;
 
   const renderNavGroups = (isCollapsed: boolean) => {
     const groups: NavEntry['group'][] = ['operacao', 'outreach', 'dados', 'sistema'];
@@ -340,7 +341,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
             </button>
             <span className="font-medium text-muted-foreground truncate hidden sm:inline">Hunter</span>
             <span className="hidden sm:inline text-muted-foreground/40">/</span>
-            <span className="font-medium text-foreground truncate">{activeRoute.label}</span>
+            <span className="font-medium text-foreground truncate">{activeTitle}</span>
           </div>
 
           <div className="flex items-center gap-2">

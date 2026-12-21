@@ -171,8 +171,18 @@ export interface ScrapeJob {
   id: string;
   campaign_id?: string | null;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  progress_pct?: number;
+  query?: string;
+  location?: string | null;
   exhaustion_state?: 'ok' | 'city_exhausted' | 'segmentation_too_strict';
   relaxation_suggestions?: Array<{ reason: string; count: number }>;
+  stats?: {
+    discovered?: number;
+    analyzed?: number;
+    created?: number;
+    duplicates_filtered?: number;
+    filtered_out_by_segment?: number;
+  };
   config?: {
     campaignId?: string | null;
     query?: string;
@@ -275,7 +285,7 @@ export interface CronTask {
 }
 
 export interface GlobalApiSettings {
-  ai_provider: 'none' | 'openai' | 'anthropic' | 'gemini' | 'custom';
+  ai_provider: 'none' | 'groq' | 'openai' | 'anthropic' | 'gemini' | 'custom';
   ai_api_key_masked?: string;
   has_ai_key?: boolean;
   ai_base_url: string;

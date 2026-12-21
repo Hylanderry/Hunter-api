@@ -286,6 +286,13 @@ app.post('/api/cache/clear', requirePermission('config'), (req, res) => {
 // === MCP ENDPOINT (Model Context Protocol for AI agents) ===
 app.post('/mcp', authenticate, express.json(), async (req, res) => {
   try {
+    const gsPath = path.join(__dirname, '..', 'data', 'global_settings.json');
+    if (fs.existsSync(gsPath)) {
+      const gs = JSON.parse(fs.readFileSync(gsPath, 'utf8'));
+      if (gs.mcp_enabled === false) {
+        return res.status(403).json({ error: 'Servidor MCP desativado nas Configurações Gerais.' });
+      }
+    }
     const { method, params } = req.body;
 
     switch (method) {

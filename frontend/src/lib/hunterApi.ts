@@ -355,10 +355,33 @@ export const hunterApi = {
       body: JSON.stringify(payload),
     }),
 
-  downloadExport: async (format: 'csv' | 'xlsx' | 'json') => {
+  testAiConnection: (payload?: {
+    ai_provider?: string;
+    ai_api_key?: string;
+    ai_base_url?: string;
+    ai_model?: string;
+    prompt?: string;
+  }) =>
+    apiRequest<{ ok: boolean; provider?: string; model?: string; text?: string; error?: string; latency_ms?: number }>(
+      '/api/settings/test-ai',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload || {}),
+      },
+    ),
+
+  downloadExport: async (
+    format: 'csv' | 'xlsx' | 'json',
+    params: Record<string, string | number | boolean | undefined> = {},
+  ) => {
     const { baseUrl } = getApiConfig();
     const token = getApiConfig().token || (await ensureLocalToken()) || '';
-    const res = await fetch(`${baseUrl}/api/export/${format}`, {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== '' && v !== null) qs.set(k, String(v));
+    });
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(`${baseUrl}/api/export/${format}${suffix}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) throw new HunterApiError(`Falha ao exportar (${res.status})`, res.status);

@@ -11,6 +11,7 @@ const { createScrapeJob } = require('./scraper-queue');
 const { inspectWebsite } = require('./deep-crawler');
 const { enrichCnpj } = require('./sources/cnpj-enricher');
 const { validateEmail } = require('./email-validator');
+const aiClient = require('./ai-client');
 
 const CRONS_FILE = path.join(__dirname, '../../data/crons.json');
 const MEMORY_FILE = path.join(__dirname, '../../data/lead_memory.json');
@@ -182,16 +183,27 @@ async function runCronNow(id) {
           } catch (_) {}
         }
 
-        const aiSummary = [
+        const deterministicSummary = [
           `Empresa: ${lead.company}`,
           inspection?.analysis?.pain_hypothesis ? `Dor: ${inspection.analysis.pain_hypothesis}` : null,
           cnpjData?.razao_social ? `Razão Social: ${cnpjData.razao_social} (${cnpjData.porte || 'N/A'})` : null,
           emailCheck?.deliverability ? `E-mail: ${emailCheck.deliverability} (${emailCheck.score}/100)` : null,
         ].filter(Boolean).join(' | ');
 
+        let aiGeneratedPitch = null;
+        const aiRes = await aiClient.generateText(
+          `Analise este lead B2B e gere em no máximo 3 linhas: (1) diagnóstico comercial objetivo e (2) abertura de e-mail consultivo sem clichês.\nDados: ${deterministicSummary}\nOportunidades: ${(inspection?.analysis?.opportunities || lead.opportunities || []).join(', ') || 'nenhuma listada'}`,
+          { maxTokens: 240 },
+        );
+        if (aiRes.ok && aiRes.text) {
+          aiGeneratedPitch = aiRes.text;
+        }
+
         appendLeadMemory(lead.id, {
           event: 'cron_enrich_ai',
-          ai_context_summary: aiSummary,
+          ai_context_summary: deterministicSummary,
+          ai_generated_pitch: aiGeneratedPitch,
+          ai_provider: aiRes.ok ? aiRes.provider : null,
           opportunities: inspection?.analysis?.opportunities || lead.opportunities || [],
         });
 

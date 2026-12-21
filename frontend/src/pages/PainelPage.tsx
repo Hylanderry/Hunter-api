@@ -1,17 +1,38 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, ArrowUpRight, Crosshair, Database, MailCheck, Play, Users } from 'lucide-react';
+import { Activity, ArrowUpRight, Crosshair, Database, MailCheck, Pause, Play, Users } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { toast } from 'sonner';
 import { PageSkeleton } from '@/components/common/LoadingSkeleton';
 import { Button } from '@/components/ui/button';
-import { useActivity, useCampaigns, useHunterHealth, usePipelineReport, useScrapeJobs, useScrapeStatus } from '@/hooks/useHunterData';
+import {
+  useActivity,
+  useCampaigns,
+  useHunterHealth,
+  usePipelineReport,
+  useScrapeJobs,
+  useScrapeStatus,
+  useUpdateCampaignMutation,
+} from '@/hooks/useHunterData';
 import { prefetchRoute } from '@/lib/routePrefetch';
 import { useStudioUIStore } from '@/stores/studioStore';
 
 export default function PainelPage() {
   const { selectedCampaignId } = useStudioUIStore();
   const campaignsQuery = useCampaigns();
+  const updateCampaign = useUpdateCampaignMutation();
   const activeCampaign = (campaignsQuery.data?.campaigns || []).find((c) => c.id === selectedCampaignId);
+
+  const handleTogglePause = async () => {
+    if (!activeCampaign) return;
+    try {
+      const nextPaused = !activeCampaign.paused;
+      await updateCampaign.mutateAsync({ id: activeCampaign.id, patch: { paused: nextPaused } });
+      toast.success(nextPaused ? 'Campanha pausada.' : 'Campanha retomada.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao alterar status da campanha');
+    }
+  };
 
   const health = useHunterHealth();
   const pipeline = usePipelineReport(selectedCampaignId);
@@ -65,7 +86,20 @@ export default function PainelPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {activeCampaign && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={updateCampaign.isPending}
+              onClick={handleTogglePause}
+              className="h-8 gap-1.5 text-xs text-foreground"
+            >
+              {activeCampaign.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              {activeCampaign.paused ? 'Retomar' : 'Pausar'}
+            </Button>
+          )}
           <Button asChild variant="outline" size="sm" className="h-8 text-xs">
             <Link to="/inicio" onMouseEnter={() => prefetchRoute('/inicio')}>
               Trocar Campanha

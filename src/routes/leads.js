@@ -67,6 +67,7 @@ router.get('/', (req, res) => {
     }
 
     res.json({
+      total: leads.length,
       count: leads.length,
       leads
     });

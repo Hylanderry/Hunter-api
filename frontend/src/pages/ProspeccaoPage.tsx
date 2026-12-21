@@ -377,7 +377,21 @@ export default function ProspeccaoPage() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => hunterApi.downloadExport('csv')}
+            onClick={() =>
+              hunterApi.downloadExport('csv', {
+                campaign_id: selectedCampaignId || undefined,
+                min_rating: minRating || undefined,
+                max_rating: maxRating || undefined,
+                min_reviews: minReviews || undefined,
+                max_reviews: maxReviews || undefined,
+                has_phone: hasPhone === 'neutral' ? undefined : hasPhone === 'yes',
+                has_whatsapp: hasWhatsapp === 'neutral' ? undefined : hasWhatsapp === 'yes',
+                has_email: hasEmail === 'neutral' ? undefined : hasEmail === 'yes',
+                has_website: hasWebsite === 'neutral' ? undefined : hasWebsite === 'yes',
+                has_social: hasSocial === 'neutral' ? undefined : hasSocial === 'yes',
+                has_cnpj: hasCnpj === 'neutral' ? undefined : hasCnpj === 'yes',
+              })
+            }
             className="h-8 gap-1.5 text-xs"
           >
             <Download className="h-3.5 w-3.5" />
@@ -387,7 +401,21 @@ export default function ProspeccaoPage() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => hunterApi.downloadExport('xlsx')}
+            onClick={() =>
+              hunterApi.downloadExport('xlsx', {
+                campaign_id: selectedCampaignId || undefined,
+                min_rating: minRating || undefined,
+                max_rating: maxRating || undefined,
+                min_reviews: minReviews || undefined,
+                max_reviews: maxReviews || undefined,
+                has_phone: hasPhone === 'neutral' ? undefined : hasPhone === 'yes',
+                has_whatsapp: hasWhatsapp === 'neutral' ? undefined : hasWhatsapp === 'yes',
+                has_email: hasEmail === 'neutral' ? undefined : hasEmail === 'yes',
+                has_website: hasWebsite === 'neutral' ? undefined : hasWebsite === 'yes',
+                has_social: hasSocial === 'neutral' ? undefined : hasSocial === 'yes',
+                has_cnpj: hasCnpj === 'neutral' ? undefined : hasCnpj === 'yes',
+              })
+            }
             className="h-8 gap-1.5 text-xs"
           >
             <Download className="h-3.5 w-3.5" />

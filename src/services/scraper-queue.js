@@ -11,6 +11,7 @@ const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 
 const storage = require('./storage');
+const { cache } = require('../middleware/cache');
 const { validateEmail } = require('./email-validator');
 const { inspectWebsite, extractRootDomain } = require('./deep-crawler');
 const { evaluateLead, matchesSegmentation, NICHE_PRESETS } = require('./lead-scorer');
@@ -207,10 +208,13 @@ async function processCandidate(candidate, config) {
     systems_detected: inspection.systems_detected || [],
     tracking_audit: inspection.tracking_audit || null,
     email_deliverability: emailValidation?.deliverability || null,
+    email_score: emailValidation?.score ?? null,
     email_dns_auth: emailValidation?.steps?.dns_auth ? {
       has_spf: emailValidation.steps.dns_auth.has_spf,
       has_dmarc: emailValidation.steps.dns_auth.has_dmarc
     } : null,
+    social_links: inspection.social_links || {},
+    social_platforms: inspection.social_platforms || [],
     subdomains: inspection.subdomains || [],
     has_ssl: inspection.has_ssl ?? null,
     digital_maturity_score: evaluation.digital_maturity_score,
@@ -433,6 +437,14 @@ async function executeJob(job) {
       } else if (discovered === 0 || (created === 0 && filteredOut === 0 && dupes >= 0)) {
         job.exhaustion_state = 'city_exhausted';
         job.relaxation_suggestions = [];
+        try {
+          const exFile = path.join(__dirname, '../../data/exhausted_targets.json');
+          const exMap = fs.existsSync(exFile) ? JSON.parse(fs.readFileSync(exFile, 'utf8')) : {};
+          const key = `${cfg.campaignId || 'global'}::${String(cfg.query || '').trim().toLowerCase()}::${String(cfg.location || '').trim().toLowerCase()}`;
+          exMap[key] = { reason: 'city_exhausted', job_id: job.id, marked_at: new Date().toISOString() };
+          fs.mkdirSync(path.dirname(exFile), { recursive: true });
+          fs.writeFileSync(exFile, JSON.stringify(exMap, null, 2));
+        } catch (_) {}
       } else {
         job.exhaustion_state = 'ok';
         job.relaxation_suggestions = [];
@@ -448,6 +460,7 @@ async function executeJob(job) {
       created: job.stats.created
     });
     persistJobs();
+    try { cache.clear(); } catch (_) {}
   } catch (err) {
     job.status = 'failed';
     job.error = err.message;

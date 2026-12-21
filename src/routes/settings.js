@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const router = express.Router();
 const { requirePermission } = require('../middleware/auth');
+const aiClient = require('../services/ai-client');
 
 const SETTINGS_FILE = path.join(__dirname, '../../data/global_settings.json');
 
@@ -34,8 +35,10 @@ function maskKey(k) {
 
 router.get('/settings/global', requirePermission('read'), (req, res) => {
   const s = loadSettings();
+  const dynamicMcp = `${req.protocol}://${req.get('host')}/mcp`;
   res.json({
     ...s,
+    mcp_endpoint: dynamicMcp,
     ai_api_key_masked: maskKey(s.ai_api_key),
     has_ai_key: Boolean(s.ai_api_key),
     ai_api_key: undefined,
@@ -59,11 +62,26 @@ router.post('/settings/global', requirePermission('write'), (req, res) => {
   };
   fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2));
+  const dynamicMcp = `${req.protocol}://${req.get('host')}/mcp`;
   res.json({
     ...next,
+    mcp_endpoint: dynamicMcp,
     ai_api_key_masked: maskKey(next.ai_api_key),
     has_ai_key: Boolean(next.ai_api_key),
     ai_api_key: undefined,
+  });
+});
+
+router.post('/settings/test-ai', requirePermission('write'), async (req, res) => {
+  const t0 = Date.now();
+  const body = req.body || {};
+  const result = await aiClient.generateText(
+    body.prompt || 'Responda em uma frase curta: Hunter IA conectada e operacional.',
+    { override: body, maxTokens: 120 },
+  );
+  res.status(result.ok ? 200 : 400).json({
+    ...result,
+    latency_ms: Date.now() - t0,
   });
 });
 

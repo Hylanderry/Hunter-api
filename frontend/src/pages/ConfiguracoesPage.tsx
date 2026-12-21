@@ -27,6 +27,8 @@ export default function ConfiguracoesPage() {
   const [globalApiEnabled, setGlobalApiEnabled] = useState(true);
   const [globalMcpEnabled, setGlobalMcpEnabled] = useState(true);
   const [savingGlobal, setSavingGlobal] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestReply, setAiTestReply] = useState<string | null>(null);
   const [copiedMcp, setCopiedMcp] = useState(false);
 
   useEffect(() => {
@@ -58,6 +60,29 @@ export default function ConfiguracoesPage() {
       toast.error(err instanceof Error ? err.message : 'Erro ao salvar configurações globais');
     } finally {
       setSavingGlobal(false);
+    }
+  };
+
+  const handleTestAi = async () => {
+    setTestingAi(true);
+    setAiTestReply(null);
+    try {
+      const res = await hunterApi.testAiConnection({
+        ai_provider: aiProvider,
+        ai_api_key: aiApiKey.trim() || undefined,
+        ai_base_url: aiBaseUrl.trim() || undefined,
+        ai_model: aiModel.trim() || undefined,
+      });
+      if (res.ok) {
+        setAiTestReply(`[${res.provider}/${res.model} · ${res.latency_ms}ms] ${res.text}`);
+        toast.success('Conexão com IA validada com sucesso.');
+      } else {
+        toast.error(res.error || 'Falha ao testar IA');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao testar IA');
+    } finally {
+      setTestingAi(false);
     }
   };
 
@@ -246,6 +271,7 @@ export default function ConfiguracoesPage() {
               </SelectTrigger>
               <SelectContent className="surface-3">
                 <SelectItem value="none">Nenhum (Motor local)</SelectItem>
+                <SelectItem value="groq">Groq (Llama 3.3 / Mixtral)</SelectItem>
                 <SelectItem value="openai">OpenAI (GPT)</SelectItem>
                 <SelectItem value="anthropic">Anthropic (Claude)</SelectItem>
                 <SelectItem value="gemini">Google Gemini</SelectItem>
@@ -313,11 +339,29 @@ export default function ConfiguracoesPage() {
               {copiedMcp ? 'Copiado' : 'Copiar MCP JSON'}
             </Button>
           </div>
-          <Button type="submit" size="sm" disabled={savingGlobal} className="h-8 gap-1.5 text-xs">
-            <Save className="h-3.5 w-3.5" />
-            {savingGlobal ? 'Salvando...' : 'Salvar Config Global'}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={testingAi || aiProvider === 'none'}
+              onClick={handleTestAi}
+              className="h-8 gap-1.5 text-xs"
+            >
+              <Bot className="h-3.5 w-3.5" />
+              {testingAi ? 'Testando IA...' : 'Testar IA'}
+            </Button>
+            <Button type="submit" size="sm" disabled={savingGlobal} className="h-8 gap-1.5 text-xs">
+              <Save className="h-3.5 w-3.5" />
+              {savingGlobal ? 'Salvando...' : 'Salvar Config Global'}
+            </Button>
+          </div>
         </div>
+        {aiTestReply && (
+          <div className="surface-inset rounded-lg px-3.5 py-2.5 text-xs font-mono text-foreground">
+            {aiTestReply}
+          </div>
+        )}
       </form>
 
       {/* Gerenciamento de Tokens */}
